@@ -39,3 +39,5 @@
   bare newline on open to clear any partial line. The protocol is a dependency-free lib so
   `fw-test` runs it on the host; `.cargo/config.toml` stays inside firmware/ because its
   `build.target` applies to every crate below it.
+- **LED port access**: the bridge opens the LED's serial port as the user running it, and that user
+  needs the `dialout` group.
