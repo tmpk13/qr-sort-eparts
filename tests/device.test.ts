@@ -4,7 +4,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
 import { prepareZXingModule, writeBarcode } from "zxing-wasm/full";
 
 const enabled = process.env.DEVICE === "1";
@@ -25,6 +24,61 @@ function front(): string {
     return lines.find((l) => /topResumedActivity|mResumedActivity/.test(l)) ?? "";
 }
 
+/** Just enough of the DevTools protocol to run code in one page. Playwright's connectOverCDP
+ *  hung on an older WebView (109); plain Runtime.evaluate works on any. */
+class Page {
+    private next = 0;
+    private waiting = new Map<number, (reply: { result?: unknown; error?: { message: string } }) => void>();
+
+    private constructor(private ws: WebSocket) {
+        ws.onmessage = (e) => {
+            const msg = JSON.parse(String(e.data));
+            this.waiting.get(msg.id)?.(msg);
+            this.waiting.delete(msg.id);
+        };
+    }
+
+    static async open(url: string): Promise<Page> {
+        const ws = new WebSocket(url);
+        await new Promise((res, rej) => {
+            ws.onopen = res;
+            ws.onerror = () => rej(new Error(`cannot open ${url}`));
+        });
+        return new Page(ws);
+    }
+
+    private send(method: string, params: object): Promise<{ result?: unknown; error?: { message: string } }> {
+        const id = ++this.next;
+        this.ws.send(JSON.stringify({ id, method, params }));
+        return new Promise((res) => this.waiting.set(id, res));
+    }
+
+    /** Runs source (a function's, called with arg, or an expression) and returns its awaited value. */
+    async evaluate<T, A = undefined>(fn: string | ((arg: A) => unknown), arg?: A): Promise<T> {
+        const expression = typeof fn === "string" ? fn : `(${fn.toString()})(${JSON.stringify(arg ?? null)})`;
+        const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        const res = r.result as { result: { value: T }; exceptionDetails?: { exception?: { description?: string }; text: string } };
+        if (r.error || res.exceptionDetails) {
+            throw new Error(r.error?.message ?? res.exceptionDetails!.exception?.description ?? res.exceptionDetails!.text);
+        }
+        return res.result.value;
+    }
+
+    async waitFor(fn: () => unknown, timeoutMs = 10000): Promise<void> {
+        const end = Date.now() + timeoutMs;
+        while (!(await this.evaluate(fn))) {
+            if (Date.now() > end) {
+                throw new Error(`timed out waiting for ${fn.toString()}`);
+            }
+            await sleep(200);
+        }
+    }
+
+    close(): void {
+        this.ws.close();
+    }
+}
+
 async function qrPng(text: string): Promise<string> {
     prepareZXingModule({
         overrides: { wasmBinary: await Bun.file("node_modules/zxing-wasm/dist/full/zxing_full.wasm").arrayBuffer() },
@@ -34,7 +88,6 @@ async function qrPng(text: string): Promise<string> {
 }
 
 describe.skipIf(!enabled)("the app on a device", () => {
-    let browser: Browser;
     let page: Page;
 
     beforeAll(async () => {
@@ -54,24 +107,31 @@ describe.skipIf(!enabled)("the app on a device", () => {
         }
         expect(socket).not.toBe("");
         adb("forward", `tcp:${PORT}`, `localabstract:${socket}`);
-        browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
-        const pages = browser.contexts().flatMap((c) => c.pages());
-        page = pages.find((p) => p.url().startsWith("https://appassets.androidplatform.net/"))!;
-        expect(page).toBeDefined();
-        await page.waitForFunction(() => (document.getElementById("app")?.children.length ?? 0) > 0);
+        let target: { url: string; webSocketDebuggerUrl: string } | undefined;
+        for (let i = 0; i < 40 && !target; i++) {
+            const list = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json()).catch(() => []);
+            target = list.find((t: { url: string }) => t.url.startsWith("https://appassets.androidplatform.net/"));
+            if (!target) {
+                await sleep(250);
+            }
+        }
+        expect(target).toBeDefined();
+        page = await Page.open(target!.webSocketDebuggerUrl);
+        await page.waitFor(() => (document.getElementById("app")?.children.length ?? 0) > 0);
     }, 30000);
 
     afterAll(async () => {
-        await browser?.close();
+        page?.close();
         adb("forward", "--remove", `tcp:${PORT}`);
     });
 
     test("the page comes from the APK, with the app's bridge on it", async () => {
         expect(await page.evaluate(() => [document.title, typeof (window as { QrSortNative?: object }).QrSortNative]))
             .toEqual(["qr-sort", "object"]);
-        await page.evaluate(() => (location.hash = "#settings"));
-        await page.getByText("This phone prints over Bluetooth").waitFor();
-    });
+        await page.evaluate(() => [...document.querySelectorAll("button")]
+            .find((b) => b.textContent?.trim() === "Settings")?.click());
+        await page.waitFor(() => document.body.innerText.includes("This phone prints over Bluetooth"));
+    }, 15000);
 
     test("the barcode decoder runs in its worker, wasm and all", async () => {
         const png = await qrPng("qrsort:box:7");
@@ -154,7 +214,12 @@ describe.skipIf(!enabled)("the app on a device", () => {
     });
 
     test("the api answers on the page's origin, GET and POST", async () => {
-        const call = (path: string, method = "GET") => page.evaluate(async ([p, m]) => {
+        interface Answer {
+            status: number;
+            type: string;
+            body: { ok: boolean; error?: string; [k: string]: unknown };
+        }
+        const call = (path: string, method = "GET") => page.evaluate<Answer, string[]>(async ([p, m]) => {
             const r = await fetch(p, { method: m });
             return { status: r.status, type: r.headers.get("content-type"), body: await r.json() };
         }, [path, method]);
@@ -170,7 +235,7 @@ describe.skipIf(!enabled)("the app on a device", () => {
             return; // a printer answered; printing costs a label, so only with PRINT=1
         }
         const png = await qrPng("qrsort:check");
-        const printed = await page.evaluate(async (b64) => {
+        const printed = await page.evaluate<Answer & { token: string }, string>(async (b64) => {
             const token = (window as unknown as { QrSortNative: { stage(d: string): string } })
                 .QrSortNative.stage(`data:image/png;base64,${b64}`);
             const r = await fetch(`/api/print?density=4&label=${token}`, { method: "POST" });

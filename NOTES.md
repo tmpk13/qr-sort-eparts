@@ -247,3 +247,11 @@ gantt
 - **Separate storage**: the app's IndexedDB is its own, not Chrome's on the same phone; a backup
   moves records between them. Exports go through `QrSortNative.saveFile()` (the system save dialog),
   as a WebView cannot download a blob URL.
+- **Checked on an emulator** (Android 13, WebView 109, older than any updated phone): requests from
+  dedicated workers (the decoder's module worker and its wasm, tesseract's worker, engine and
+  language data) and bodiless fetch POSTs all reach `shouldInterceptRequest`; the camera opens
+  both pre-granted and asked on demand (startup dialog denied, then the page's request raised it
+  again). `mise run apk-check` repeats this on whatever adb sees (`ANDROID_SERIAL` picks one).
+- **Device check over raw CDP**: Playwright 1.64's `connectOverCDP` hung on WebView 109, so the
+  check sends `Runtime.evaluate` over the page's DevTools socket itself (debug builds turn WebView
+  debugging on). It writes no records and prints only with `PRINT=1` and a printer that answers.

@@ -30,6 +30,7 @@ HTTPS, hence `serve-tls` for phones.
 mise run apk          # android/build/qr-sort.apk; needs ANDROID_HOME (build-tools 34, android-33), a JDK
 mise run apk-install  # adb install -r
 mise run apk-check    # install, then check camera, decoder, text reader, api from inside the WebView
+                      # (ANDROID_SERIAL=... picks a device; PRINT=1 also prints a test label)
 ```
 
 The same app in a WebView, its files inside the APK, printing straight from the phone over
