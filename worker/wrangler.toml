@@ -1,0 +1,7 @@
+name = "qr-sort-drive"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+# The latest snapshot of the Drive folder.
+[[kv_namespaces]]
+binding = "SNAPSHOT"

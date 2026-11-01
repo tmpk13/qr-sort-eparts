@@ -8,3 +8,5 @@ firmware/target/
 test-data/
 ref/
 android/build/
+.wrangler/
+.dev.vars

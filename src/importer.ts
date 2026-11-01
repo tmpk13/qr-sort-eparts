@@ -328,11 +328,12 @@ export async function importTables(store: Pick<Store, "importRows">, tables: Tab
     return { tables: reports, made };
 }
 
-/** What the Drive script answers. */
+/** What the Drive Worker serves: the Drive script's answer as it was pushed, or the Worker's refusal. */
 interface DriveAnswer {
     ok: boolean;
     error?: string;
     folder?: string;
+    read?: string;
     tables?: { name: string; csv?: string; rows?: unknown[][] }[];
     errors?: { file: string; error: string }[];
     ignored?: string[];
@@ -340,39 +341,45 @@ interface DriveAnswer {
 
 export interface DriveReply {
     folder: string;
+    read: string; // when the Drive script read the folder (ISO time), "" when it does not say
     tables: Table[];
     problems: string[]; // files the script could not read, and files that are not CSV or Sheets
 }
 
 /**
- * Every CSV file and sheet in the Drive script's folder. A plain GET with no headers of its own: the
- * script cannot answer a CORS preflight, so anything that would need one fails.
+ * The latest copy of the Drive folder from the Drive Worker, given its URL (the path, if any, is
+ * replaced) and the READ_TOKEN, which goes in a header rather than the URL.
  */
 export async function fetchDrive(url: string, token: string, get: typeof fetch = fetch): Promise<DriveReply> {
     let u: URL;
     try {
-        u = new URL(url.trim());
+        const base = url.trim();
+        u = new URL("/api/drive", base.includes("://") ? base : `https://${base}`);
     } catch {
-        throw new Error("the Drive script URL is not a URL");
+        throw new Error("the Drive Worker URL is not a URL");
     }
-    u.searchParams.set("token", token.trim());
+    if (u.hostname === "script.google.com") {
+        throw new Error("that is a Drive script URL; Import from Drive now reads from the Drive Worker's URL");
+    }
     let r: Response;
     try {
-        r = await get(u.toString(), { signal: AbortSignal.timeout(6 * 60_000) });
+        r = await get(u.toString(), { headers: { Authorization: `Bearer ${token.trim()}` },
+            signal: AbortSignal.timeout(60_000) });
     } catch (err) {
-        throw new Error(`no answer from the Drive script (${(err as Error).message}); is it deployed for anyone?`);
+        throw new Error(`no answer from the Drive Worker (${(err as Error).message}); is the URL right?`);
     }
     let j: DriveAnswer;
     try {
         j = await r.json();
     } catch {
-        throw new Error(`the Drive script answered ${r.status} without JSON; is this its /exec URL?`);
+        throw new Error(`the Drive Worker answered ${r.status} without JSON; is this its URL?`);
     }
     if (!j?.ok) {
-        throw new Error(`Drive script: ${j?.error ?? "no answer"}`);
+        throw new Error(`Drive Worker: ${j?.error ?? "no answer"}`);
     }
     return {
         folder: String(j.folder ?? ""),
+        read: String(j.read ?? ""),
         tables: (j.tables ?? []).map((t) => ({ name: String(t.name),
             rows: Array.isArray(t.rows) ? t.rows.map((row) => row.map((c) => String(c ?? ""))) : parseCsv(t.csv ?? "") })),
         problems: [...(j.errors ?? []).map((e) => `${e.file}: ${e.error}`),

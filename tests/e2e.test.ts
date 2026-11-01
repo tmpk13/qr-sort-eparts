@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { PNG } from "pngjs";
 import { chromium, type Browser, type Page } from "playwright";
 import { prepareZXingModule, readBarcodes, writeBarcode } from "zxing-wasm/full";
+import worker, { type Env } from "../worker/src/index.ts";
 import { DK_OLD } from "./fixtures.ts";
 import { makeY4m } from "./y4m.ts";
 
@@ -536,26 +537,38 @@ describe.skipIf(!enabled)("app in a browser", () => {
         const errors: string[] = [];
         const { browser, page } = await launch(await clip("qrsort:box:1", "QRCode"), errors);
         try {
-            // The Drive script, answering from another origin the way Apps Script does.
+            // The Drive Worker itself, on another origin, holding what the Drive script sent.
+            const kv = new Map([["drive", JSON.stringify({ ok: true, folder: "F1", read: "2026-10-31T20:00:00.000Z",
+                errors: [], ignored: ["notes.docx"], tables: [
+                    { name: "Order 1.csv", kind: "csv", csv: "Index,Quantity,Part Number,Manufacturer Part Number,"
+                        + "Description\r\n1,100,311-10KARCT-ND,RC0805FR-0710KL,RES 10K OHM 1% 1/8W 0805\r\n" },
+                    { name: "Stock", kind: "sheet", rows: [["MPN", "Bag", "Box", "Shelf"],
+                        ["GRM188R71H104KA93D", "Caps", "Box 1: Passives", "Left wall"]] },
+                ] })]]);
+            const env: Env = { PUSH_SECRET: "push-s3cret", READ_TOKEN: "s3cret", SNAPSHOT: {
+                get: async (k) => kv.get(k) ?? null,
+                put: async (k, v) => {
+                    kv.set(k, v);
+                },
+            } };
             const asked: string[] = [];
-            await page.route("https://script.google.com/**", (route) => {
-                asked.push(route.request().url());
-                return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" },
-                    body: JSON.stringify({ ok: true, folder: "F1", errors: [], ignored: ["notes.docx"], tables: [
-                        { name: "Order 1.csv", kind: "csv", csv: "Index,Quantity,Part Number,Manufacturer Part Number,"
-                            + "Description\r\n1,100,311-10KARCT-ND,RC0805FR-0710KL,RES 10K OHM 1% 1/8W 0805\r\n" },
-                        { name: "Stock", kind: "sheet", rows: [["MPN", "Bag", "Box", "Shelf"],
-                            ["GRM188R71H104KA93D", "Caps", "Box 1: Passives", "Left wall"]] },
-                    ] }) });
+            await page.route("https://qr-sort-drive.lab.workers.dev/**", async (route) => {
+                const req = route.request();
+                asked.push(`${req.method()} ${req.url()} ${(await req.headerValue("authorization")) ?? ""}`.trim());
+                const r = await worker.fetch(new Request(req.url(), { method: req.method(),
+                    headers: await req.allHeaders() }), env);
+                return route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() });
             });
             await page.goto(`${site.url}/#settings`);
             const panel = page.locator(".panel").filter({ has: page.getByRole("heading", { name: "Import" }) });
-            await page.getByLabel("Drive script URL").fill("https://script.google.com/macros/s/ID/exec");
-            await page.getByLabel("Token").fill("s3cret");
+            await page.getByLabel("Drive Worker URL").fill("https://qr-sort-drive.lab.workers.dev");
+            await page.getByLabel("Read token").fill("s3cret");
             await page.getByRole("button", { name: "Import from Drive" }).click();
             await panel.getByText("2 items added, 0 imported before, 0 rows skipped; made 1 shelf, 1 box, 2 bags")
                 .waitFor();
-            expect(asked).toEqual(["https://script.google.com/macros/s/ID/exec?token=s3cret"]);
+            expect(asked.filter((a) => a.startsWith("GET")))
+                .toEqual(["GET https://qr-sort-drive.lab.workers.dev/api/drive Bearer s3cret"]);
+            await panel.getByText(/folder as read/).waitFor();
             await panel.getByText("notes.docx: not a CSV file or Google Sheet").waitFor();
             await shot(page, "import");
             await page.getByRole("button", { name: "Import from Drive" }).click();

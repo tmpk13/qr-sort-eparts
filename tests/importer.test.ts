@@ -199,29 +199,35 @@ describe("importing into the store", () => {
 describe("fetchDrive", () => {
     const answer = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
 
-    test("CSV text and sheet cells become tables; problems are listed", async () => {
-        let asked = "";
-        const get = (async (url: string) => {
-            asked = url;
-            return answer({ ok: true, folder: "F1", tables: [{ name: "a.csv", csv: "mpn\nX" },
-                { name: "b / Sheet1", rows: [["mpn"], [12]] }], errors: [{ file: "c.csv", error: "boom" }],
-                ignored: ["d.xlsx"] })();
+    test("CSV text and sheet cells become tables; problems are listed; the token goes in a header", async () => {
+        const asked: { url: string; auth: string | null }[] = [];
+        const get = (async (url: string, init?: RequestInit) => {
+            asked.push({ url, auth: new Headers(init?.headers).get("Authorization") });
+            return answer({ ok: true, folder: "F1", read: "2026-10-31T20:00:00.000Z", tables: [
+                { name: "a.csv", csv: "mpn\nX" }, { name: "b / Sheet1", rows: [["mpn"], [12]] }],
+                errors: [{ file: "c.csv", error: "boom" }], ignored: ["d.xlsx"] })();
         }) as typeof fetch;
-        const r = await fetchDrive(" https://script.google.com/macros/s/ID/exec ", " t0k ", get);
-        expect(asked).toBe("https://script.google.com/macros/s/ID/exec?token=t0k");
-        expect(r).toEqual({ folder: "F1", tables: [{ name: "a.csv", rows: [["mpn"], ["X"]] },
-            { name: "b / Sheet1", rows: [["mpn"], ["12"]] }],
+        const r = await fetchDrive(" https://qr-sort-drive.lab.workers.dev ", " t0k ", get);
+        expect(r).toEqual({ folder: "F1", read: "2026-10-31T20:00:00.000Z",
+            tables: [{ name: "a.csv", rows: [["mpn"], ["X"]] }, { name: "b / Sheet1", rows: [["mpn"], ["12"]] }],
             problems: ["c.csv: boom", "d.xlsx: not a CSV file or Google Sheet"] });
+        await fetchDrive("https://qr-sort-drive.lab.workers.dev/api/drive", "t0k", get);
+        await fetchDrive("qr-sort-drive.lab.workers.dev/", "t0k", get);
+        expect(asked).toEqual(Array(3).fill({ url: "https://qr-sort-drive.lab.workers.dev/api/drive",
+            auth: "Bearer t0k" }));
     });
 
-    test("the script's own errors, HTML pages and network failures are reported", async () => {
-        const fail = (get: unknown) => fetchDrive("https://x/exec", "t", get as typeof fetch);
-        await expect(fail(answer({ ok: false, error: "wrong or missing token" }))).rejects
-            .toThrow("Drive script: wrong or missing token");
+    test("the Worker's refusals, HTML pages, network failures and the old script URL are reported", async () => {
+        const fail = (get: unknown) => fetchDrive("https://w.example", "t", get as typeof fetch);
+        await expect(fail(answer({ ok: false, error: "wrong or missing token" }, 401))).rejects
+            .toThrow("Drive Worker: wrong or missing token");
         await expect(fail(async () => new Response("<html>", { status: 404 }))).rejects.toThrow(/404 without JSON/);
         await expect(fail(async () => {
             throw new TypeError("Failed to fetch");
-        })).rejects.toThrow(/Failed to fetch.*deployed for anyone/);
+        })).rejects.toThrow(/Failed to fetch.*is the URL right/);
+        const ok = answer({ ok: true }) as unknown as typeof fetch;
+        await expect(fetchDrive("https://script.google.com/macros/s/ID/exec", "t", ok)).rejects
+            .toThrow(/Drive script URL.*Drive Worker/);
         await expect(fetchDrive("not a url", "t")).rejects.toThrow(/not a URL/);
     });
 });

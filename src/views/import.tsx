@@ -1,6 +1,6 @@
-// The import panel in Settings: every CSV file and Google Sheet in a Drive folder, through the Drive
-// script's web app, or one CSV file from this computer. Rows imported before are left out, so
-// importing the same folder again only adds what is new in it.
+// The import panel in Settings: every CSV file and Google Sheet in a Drive folder, as the Drive
+// script last sent them to the Drive Worker, or one CSV file from this computer. Rows imported before
+// are left out, so importing the same folder again only adds what is new in it.
 import { useState } from "preact/hooks";
 import { fetchDrive, importTables, parseCsv, type ImportReport } from "../importer.ts";
 import { useSettings } from "../settings.ts";
@@ -24,13 +24,15 @@ export function ImportPanel() {
     const [busy, setBusy] = useState("");
     const [report, setReport] = useState<ImportReport | null>(null);
     const [problems, setProblems] = useState<string[]>([]);
+    const [read, setRead] = useState(""); // when the Drive script read the folder imported last
 
-    const run = async (what: string, fn: () => Promise<{ report: ImportReport; problems: string[] }>) => {
+    const run = async (what: string, fn: () => Promise<{ report: ImportReport; problems: string[]; read?: string }>) => {
         setBusy(what);
         try {
             const r = await fn();
             setReport(r.report);
             setProblems(r.problems);
+            setRead(r.read ?? "");
             toast(summary(r.report), r.report.tables.some((t) => t.added) ? "ok" : "info");
         } catch (err) {
             toast((err as Error).message, "err");
@@ -43,7 +45,7 @@ export function ImportPanel() {
         const reply = await fetchDrive(s.driveUrl, s.driveToken);
         setBusy("Importing...");
         return { report: await importTables(store, reply.tables, `drive:${reply.folder}`, s.typeHints),
-            problems: reply.problems };
+            problems: reply.problems, read: reply.read };
     });
 
     const fromFile = (f: File) => run("Importing...", async () => ({
@@ -56,11 +58,11 @@ export function ImportPanel() {
         <div class="panel stack">
             <h2 style="margin:0">Import</h2>
             <div class="grid">
-                <Field label="Drive script URL (ends in /exec)" wide>
-                    <input value={s.driveUrl} placeholder="https://script.google.com/macros/s/.../exec"
+                <Field label="Drive Worker URL" wide>
+                    <input value={s.driveUrl} placeholder="https://qr-sort-drive.<you>.workers.dev"
                         onInput={(e) => setS({ driveUrl: val(e) })} />
                 </Field>
-                <Field label="Token">
+                <Field label="Read token">
                     <input type="password" autocomplete="off" value={s.driveToken}
                         onInput={(e) => setS({ driveToken: val(e) })} />
                 </Field>
@@ -84,7 +86,10 @@ export function ImportPanel() {
             </div>
             {report && (
                 <div class="stack">
-                    <p class="small" style="margin:0">{summary(report)}</p>
+                    <p class="small" style="margin:0">
+                        {summary(report)}
+                        {read && !Number.isNaN(Date.parse(read)) && `; folder as read ${new Date(read).toLocaleString()}`}
+                    </p>
                     <ul class="list small">
                         {report.tables.map((t) => (
                             <li>

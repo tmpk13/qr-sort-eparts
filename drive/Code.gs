@@ -1,33 +1,34 @@
-// qr-sort Drive import: a web app that reads every CSV file and Google Sheet in one folder of a
-// shared drive and answers with their cells as JSON, for qr-sort's "Import from Drive". What it
-// reads is set here, below; a request only carries the token.
+// qr-sort Drive import: reads every CSV file and Google Sheet in one folder of a shared drive and,
+// whenever something in it changed, sends their cells as JSON to qr-sort's Drive Worker (worker/ in
+// the qr-sort repository). qr-sort's "Import from Drive" reads the latest copy from the Worker.
+// Nothing here is deployed or answers requests; a timer runs push() every few minutes.
 //
 // Setup, in an Apps Script project (script.google.com) of an account that can read the folder:
-//   1. Paste this file as Code.gs and fill in DRIVE_ID and FOLDER_ID below. Nothing else is
-//      needed in the project.
-//   2. Run makeToken from the editor once. It asks for the permissions, stores a random TOKEN in
-//      the script properties and logs it. Run checkFolder to see what qr-sort will get.
-//   3. Deploy > New deployment > Web app: execute as Me, access Anyone. Give qr-sort the /exec URL
-//      and the token. After editing this file, Deploy > Manage deployments > edit > New version
-//      keeps the same URL.
+//   1. Paste this file as Code.gs and fill in DRIVE_ID, FOLDER_ID and WORKER_URL below.
+//   2. Project Settings > Script properties > Add script property: PUSH_SECRET, with the value
+//      `mise run worker-secrets` printed.
+//   3. Run checkFolder from the editor to see what will be sent, then startPushing once: it asks
+//      for the permissions, sends the folder and sets the timer. stopPushing removes the timer.
+//
+// The timer runs as the account that ran startPushing, and stops if that account is removed. A run
+// that fails (Worker unreachable, folder gone) is emailed to that account; Triggers > the trigger's
+// menu sets how often.
 //
 // Apps Script works out the permissions to ask for from the code, and may ask for full Drive and
-// Sheets access although this script only reads. For read-only access, tick "Show appsscript.json
-// manifest file in editor" in Project Settings and add this entry to that manifest before step 2:
+// Sheets access although this script only reads them. To ask for no more than it needs, tick "Show
+// appsscript.json manifest file in editor" in Project Settings and add this entry to that manifest
+// before step 3:
 //   "oauthScopes": ["https://www.googleapis.com/auth/drive.readonly",
-//                   "https://www.googleapis.com/auth/spreadsheets.readonly"]
+//                   "https://www.googleapis.com/auth/spreadsheets.readonly",
+//                   "https://www.googleapis.com/auth/script.external_request",
+//                   "https://www.googleapis.com/auth/script.scriptapp"]
 //
-// GET <exec URL>?token=<TOKEN>
+// POST <WORKER_URL>/api/drive with Authorization: Bearer <PUSH_SECRET>
 //   {"ok": true, "folder": "<id>", "read": "<ISO time>",
 //    "tables": [{"name", "file", "fileId", "kind": "csv" | "sheet", "sheet", "modified", "url",
 //                "csv": "<file text>" (CSV files) or "rows": [["cell", ...], ...] (sheets, as shown)}],
 //    "errors": [{"file", "fileId", "error"}],    files that could not be read
 //    "ignored": ["<name>", ...]}                  other files in the folder
-//   {"ok": false, "error": "..."}                 a wrong or missing token, a folder it cannot read
-//
-// Access "Anyone" is what lets a page on another site read the answer (Apps Script sends it with
-// Access-Control-Allow-Origin: *, but only to requests without a Google login). The token is what
-// keeps the folder private, so keep the URL and the token together like a password.
 
 // The shared drive: the last part of its URL with its top level open
 // (drive.google.com/drive/folders/<id>). The folder must be in it, and shortcuts to anything outside
@@ -37,28 +38,49 @@ const DRIVE_ID = "";
 const FOLDER_ID = "";
 // Also read the folder's subfolders, and folders it has shortcuts to.
 const RECURSIVE = false;
+// The Drive Worker, as `mise run worker-deploy` printed it: https://qr-sort-drive.<you>.workers.dev
+const WORKER_URL = "";
+// How often the timer looks for changes, in minutes: 1, 5, 10, 15 or 30.
+const EVERY_MINUTES = 15;
 
 const SHEET_TYPE = "application/vnd.google-apps.spreadsheet";
 const FOLDER_TYPE = "application/vnd.google-apps.folder";
 const SHORTCUT_TYPE = "application/vnd.google-apps.shortcut";
 const CSV_TYPES = ["text/csv", "text/comma-separated-values", "application/csv"];
+// Sent again after a day even when nothing changed, so a Worker whose copy was lost gets it back,
+// and a file that became readable without being edited shows up.
+const RESEND_MS = 24 * 60 * 60 * 1000;
 
-function doGet(e) {
-    const answer = answer_((e && e.parameter) || {});
-    return ContentService.createTextOutput(JSON.stringify(answer)).setMimeType(ContentService.MimeType.JSON);
+/** The timer's run: sends the folder when it changed since the last send. */
+function push() {
+    return push_(false);
 }
 
-/** Stores a new random TOKEN and logs it; running it again replaces the old one. */
-function makeToken() {
-    const token = Utilities.getUuid().replace(/-/g, "");
-    PropertiesService.getScriptProperties().setProperty("TOKEN", token);
-    Logger.log("TOKEN = " + token);
-    return token;
+/** Sends the folder now, changed or not, and logs what happened. */
+function pushNow() {
+    const result = push_(true);
+    Logger.log(result);
+    return result;
 }
 
-/** Logs what the web app would answer: each table with its row count, then the problems. */
+/** Sends the folder once, then sets the timer (replacing an earlier one). */
+function startPushing() {
+    const result = pushNow();
+    stopPushing();
+    ScriptApp.newTrigger("push").timeBased().everyMinutes(EVERY_MINUTES).create();
+    Logger.log("looking for changes every " + EVERY_MINUTES + " minutes");
+    return result;
+}
+
+/** Removes the timer. */
+function stopPushing() {
+    ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === "push")
+        .forEach((t) => ScriptApp.deleteTrigger(t));
+}
+
+/** Logs what would be sent: each table with its row count, then the problems. */
 function checkFolder() {
-    const r = answer_({ token: PropertiesService.getScriptProperties().getProperty("TOKEN") });
+    const r = answer_();
     if (!r.ok) {
         Logger.log("error: " + r.error);
         return r;
@@ -70,29 +92,97 @@ function checkFolder() {
     return r;
 }
 
-function answer_(params) {
+/** The folder read in full, or {ok: false, error} when the settings or the folder are wrong. */
+function answer_() {
     try {
-        const token = (PropertiesService.getScriptProperties().getProperty("TOKEN") || "").trim();
-        if (!token) {
-            throw new Error("TOKEN is not set; run makeToken in the script editor");
-        }
-        if (String(params.token || "") !== token) {
-            throw new Error("wrong or missing token");
-        }
-        const folderId = FOLDER_ID.trim() || DRIVE_ID.trim();
-        if (!folderId) {
-            throw new Error("DRIVE_ID and FOLDER_ID are empty; set them at the top of Code.gs");
-        }
-        const folder = DriveApp.getFolderById(folderId);
-        if (!inDrive_(folder)) {
-            throw new Error("FOLDER_ID is not in the shared drive DRIVE_ID");
-        }
-        const out = { ok: true, folder: folderId, read: new Date().toISOString(), tables: [], errors: [], ignored: [] };
-        readFolder_(folder, "", out, new Set());
-        return out;
+        const folder = folder_();
+        return read_(folder, list_(folder));
     } catch (err) {
         return { ok: false, error: err.message };
     }
+}
+
+function push_(force) {
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(1000)) {
+        return "another send is running";
+    }
+    try {
+        const props = PropertiesService.getScriptProperties();
+        const url = WORKER_URL.trim().replace(/\/+$/, "");
+        if (!url) {
+            throw new Error("WORKER_URL is empty; set it at the top of Code.gs");
+        }
+        const secret = (props.getProperty("PUSH_SECRET") || "").trim();
+        if (!secret) {
+            throw new Error("PUSH_SECRET is not set; add it in Project Settings > Script properties");
+        }
+        const folder = folder_();
+        const listing = list_(folder);
+        const print = fingerprint_(url, folder, listing);
+        const age = Date.now() - Number(props.getProperty("PUSHED_AT") || 0);
+        if (!force && print === props.getProperty("PUSHED") && age < RESEND_MS) {
+            return "unchanged";
+        }
+        const answer = read_(folder, listing);
+        const r = UrlFetchApp.fetch(url + "/api/drive", {
+            method: "post",
+            contentType: "application/json",
+            headers: { Authorization: "Bearer " + secret },
+            payload: JSON.stringify(answer),
+            muteHttpExceptions: true,
+        });
+        if (r.getResponseCode() !== 200) {
+            throw new Error("the Worker answered " + r.getResponseCode() + ": " + r.getContentText().slice(0, 300));
+        }
+        props.setProperty("PUSHED", print);
+        props.setProperty("PUSHED_AT", String(Date.now()));
+        return "sent " + answer.tables.length + " tables, " + answer.errors.length + " files not read";
+    } finally {
+        lock.releaseLock();
+    }
+}
+
+/** The folder the settings name, checked to be inside DRIVE_ID. */
+function folder_() {
+    const folderId = FOLDER_ID.trim() || DRIVE_ID.trim();
+    if (!folderId) {
+        throw new Error("DRIVE_ID and FOLDER_ID are empty; set them at the top of Code.gs");
+    }
+    const folder = DriveApp.getFolderById(folderId);
+    if (!inDrive_(folder)) {
+        throw new Error("FOLDER_ID is not in the shared drive DRIVE_ID");
+    }
+    return { id: folderId, folder: folder };
+}
+
+/**
+ * What identifies the folder's state without reading any file: the settings, and each file's id,
+ * name and time of last change (a sheet's changes with its cells). Equal fingerprints, nothing to send.
+ */
+function fingerprint_(url, folder, listing) {
+    const text = JSON.stringify([url, DRIVE_ID, folder.id, RECURSIVE, listing.entries.map((e) =>
+        [e.name, e.fileId, e.modified || "", e.error || ""]), listing.ignored]);
+    const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8);
+    return Utilities.base64Encode(digest);
+}
+
+/** Reads the listed files in their order: their tables, and the files that could not be read. */
+function read_(folder, listing) {
+    const out = { ok: true, folder: folder.id, read: new Date().toISOString(), tables: [], errors: [],
+        ignored: listing.ignored };
+    for (const e of listing.entries) {
+        try {
+            if (e.error) {
+                throw new Error(e.error);
+            }
+            const meta = { name: e.name, file: e.file, fileId: e.fileId, modified: e.modified };
+            out.tables.push(...(e.type === SHEET_TYPE ? readSheets_(meta) : [readCsv_(meta)]));
+        } catch (err) {
+            out.errors.push({ file: e.name, fileId: e.fileId, error: err.message });
+        }
+    }
+    return out;
 }
 
 /** Whether a file or folder is in the shared drive DRIVE_ID, whose top folder has the drive's id. */
@@ -108,12 +198,19 @@ function inDrive_(item) {
     return !drive;
 }
 
+/** The folder's CSV files and sheets to read, in order, and the names of the other files. */
+function list_(folder) {
+    const listing = { entries: [], ignored: [] };
+    listFolder_(folder.folder, "", listing, new Set());
+    return listing;
+}
+
 /**
- * The folder's files by name, shortcuts read as what they point to; when recursive, then its
- * subfolders, then folders it has shortcuts to. A folder is read once, so a shortcut back up the
- * tree ends there.
+ * The folder's files by name, shortcuts taken as what they point to; when recursive, then its
+ * subfolders, then folders it has shortcuts to. A folder is listed once, so a shortcut back up the
+ * tree ends there. A file that cannot be followed is an entry with its error, kept in its place.
  */
-function readFolder_(folder, path, out, seen) {
+function listFolder_(folder, path, out, seen) {
     if (seen.has(folder.getId())) {
         return;
     }
@@ -133,20 +230,21 @@ function readFolder_(folder, path, out, seen) {
             continue;
         }
         try {
-            if (shortcut && !inDrive_(DriveApp.getFileById(id))) {
+            const file = shortcut ? DriveApp.getFileById(id) : f;
+            if (shortcut && !inDrive_(file)) {
                 throw new Error("a shortcut out of the shared drive; not followed");
             }
-            const meta = { name: name, file: f.getName(), fileId: id, modified: f.getLastUpdated().toISOString() };
-            out.tables.push(...(type === SHEET_TYPE ? readSheets_(meta) : [readCsv_(meta)]));
+            out.entries.push({ name: name, file: f.getName(), fileId: id, type: type,
+                modified: file.getLastUpdated().toISOString() });
         } catch (err) {
-            out.errors.push({ file: name, fileId: id, error: err.message });
+            out.entries.push({ name: name, fileId: id, error: err.message });
         }
     }
     if (!RECURSIVE) {
         return;
     }
     for (const sub of children_(folder.getFolders())) {
-        readFolder_(sub, path + sub.getName() + "/", out, seen);
+        listFolder_(sub, path + sub.getName() + "/", out, seen);
     }
     for (const link of linked) {
         try {
@@ -154,9 +252,9 @@ function readFolder_(folder, path, out, seen) {
             if (!inDrive_(target)) {
                 throw new Error("a shortcut out of the shared drive; not followed");
             }
-            readFolder_(target, link.name + "/", out, seen);
+            listFolder_(target, link.name + "/", out, seen);
         } catch (err) {
-            out.errors.push({ file: link.name, fileId: link.id, error: err.message });
+            out.entries.push({ name: link.name, fileId: link.id, error: err.message });
         }
     }
 }

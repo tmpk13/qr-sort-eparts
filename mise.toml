@@ -93,19 +93,62 @@ cargo test -q --lib --target "$(rustc -vV | sed -n 's/^host: //p')" 2>&1 | tail 
 """
 
 [tasks.drive-check]
-description = "Ask the deployed Drive script what an import would read: each table and its rows"
+description = "Ask the Drive Worker what an import would read: when the folder was read, each table and its rows"
 usage = '''
-arg "<url>" help="the web app URL, ending in /exec"
-arg "<token>" help="the TOKEN in the script properties"
+arg "<url>" help="the Drive Worker's URL"
+arg "<token>" help="its READ_TOKEN"
 '''
 shell = "bash -c"
 run = '''
 set -o pipefail
-curl -sSL -G --data-urlencode "token=${usage_token}" "${usage_url}" | jq -r '
+printf 'Authorization: Bearer %s\n' "${usage_token}" | curl -sS -H @- "${usage_url%/}/api/drive" | jq -r '
     if .ok then
+        "folder \(.folder), read \(.read)",
         (.tables[] | "\(.name): \(if .rows then (.rows | length) else (.csv | split("\n") | map(select(test("\\S"))) | length) end) rows"),
         (.errors[] | "\(.file): \(.error)"),
         (.ignored[] | "\(.): not a CSV file or Google Sheet")
     else "error: \(.error)" end' \
-    || echo "no JSON answer: is the deployment's access Anyone, and the URL the /exec one?" >&2
+    || echo "no JSON answer: is that the Worker's URL?" >&2
+'''
+
+[tasks.worker-install]
+description = "Install the Drive Worker's tools (wrangler)"
+dir = "{{config_root}}/worker"
+run = "bun install --silent"
+
+[tasks.worker-test]
+description = "Run the Drive Worker in workerd itself (through Miniflare) and check its answers"
+depends = ["worker-install"]
+dir = "{{config_root}}/worker"
+run = "WORKERD=1 bun test runtime.test.ts 2>&1 | tail -n 40"
+
+[tasks.worker-deploy]
+description = "Deploy the Drive Worker to Cloudflare and print its URL (once before: cd worker && bun x wrangler login)"
+depends = ["worker-install"]
+dir = "{{config_root}}/worker"
+run = "bun x wrangler deploy"
+
+[tasks.worker-secrets]
+description = "Make a new PUSH_SECRET and READ_TOKEN, store them in the deployed Drive Worker, and print them"
+depends = ["worker-install"]
+dir = "{{config_root}}/worker"
+usage = '''
+arg "[which]" help="push or read: replace only that one" default="both"
+'''
+shell = "bash -c"
+run = '''
+set -euo pipefail
+put() {
+    local value
+    value=$(openssl rand -hex 24)
+    printf %s "$value" | bun x wrangler secret put "$1" >/dev/null
+    echo "$1=$value"
+    echo "    $2"
+}
+case "${usage_which}" in
+    push|both) put PUSH_SECRET "Drive script: Project Settings > Script properties > PUSH_SECRET" ;;&
+    read|both) put READ_TOKEN "qr-sort: Settings > Import > Read token, on every computer and phone" ;;
+    push) ;;
+    *) echo "which: push, read or both" >&2; exit 1 ;;
+esac
 '''

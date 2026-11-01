@@ -25,8 +25,8 @@ export interface Settings {
     marker: MarkerTune | null; // the color of the marker counts are written on bags with
     readMarker: boolean; // read the count written in that color off each bag's photo
     markerConfidence: number; // 0-100: counts read below this are not used
-    driveUrl: string; // the Drive script's web app URL, ending in /exec
-    driveToken: string; // the TOKEN the Drive script was given
+    driveUrl: string; // the Drive Worker's URL, https://qr-sort-drive.<you>.workers.dev
+    driveToken: string; // the Worker's READ_TOKEN
 }
 
 export const DEFAULTS: Settings = {

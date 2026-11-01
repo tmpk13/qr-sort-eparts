@@ -1,0 +1,9 @@
+{
+    "name": "qr-sort-drive",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "devDependencies": {
+        "wrangler": "4.151.1"
+    }
+}

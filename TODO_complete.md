@@ -46,3 +46,6 @@
 - Android app: the whole app in a WebView with its files in the APK, printing from the phone over
   Bluetooth through thermal-printer's Java protocol port; labels fitted as the bridge fits them (JVM
   tests against `bridge.py`); exports through the save dialog; app-mode browser test.
+- Drive import without an "Anyone" deployment: the Apps Script reads the folder on a timer and, when
+  a file changed, sends it to a Cloudflare Worker (worker/, KV); qr-sort reads the latest copy with a
+  read token. Separate push secret, CORS for any origin, a workerd runtime test.
