@@ -37,8 +37,28 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 36
 echo "cert.pem for ${ip:-localhost}; accept the browser warning once on each phone"
 """
 
+[tasks.apk]
+description = "Build the Android app, android/build/qr-sort.apk (needs ANDROID_HOME, a JDK, ~/thermal-printer)"
+depends = ["build"]
+run = "android/build.sh"
+
+[tasks.apk-install]
+description = "Build and install the Android app on the phone attached over adb"
+depends = ["apk"]
+run = "adb install -r android/build/qr-sort.apk"
+
+[tasks.apk-check]
+description = "Install the Android app on the attached phone or emulator and check it from inside its WebView (PRINT=1: print a label)"
+depends = ["apk-install"]
+run = "DEVICE=1 bun test tests/device.test.ts 2>&1 | tail -n 40"
+
+[tasks.apk-deps]
+description = "Fetch the Android app's Java library (checksum-pinned) and bring in the printer protocol"
+run = "android/build.sh deps"
+
 [tasks.test]
-description = "Run the TypeScript and Python tests"
+description = "Run the TypeScript and Python tests (Python includes the Android app's Java on the JVM)"
+depends = ["apk-deps"]
 run = """
 bun test 2>&1 | tail -n 40
 uv run -q --no-project --python-preference only-system --with pytest --with pillow --with segno --with pyserial pytest -q --tb=short tests 2>&1 | tail -n 40

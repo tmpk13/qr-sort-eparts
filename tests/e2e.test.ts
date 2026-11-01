@@ -579,4 +579,70 @@ describe.skipIf(!enabled)("app in a browser", () => {
         }
         expect(errors).toEqual([]);
     }, 60000);
+
+    test("inside the Android app: labels and files go through the app, its api on the page's origin", async () => {
+        const errors: string[] = [];
+        const { browser, page } = await launch(await clip("qrsort:box:1", "QRCode"), errors);
+        const prints: { url: string; body: string | null }[] = [];
+        try {
+            // What the app's WebView puts on the page, recording each call.
+            await page.addInitScript(() => {
+                const w = window as unknown as { calls: { staged: string[]; saved: string[][] }; QrSortNative: object };
+                w.calls = { staged: [], saved: [] };
+                w.QrSortNative = {
+                    stage: (png: string) => String(w.calls.staged.push(png)),
+                    saveFile: (name: string, mime: string, b64: string) => void w.calls.saved.push([name, mime, b64]),
+                };
+            });
+            await page.route("**/api/**", async (route) => {
+                const req = route.request();
+                const path = new URL(req.url()).pathname;
+                if (path === "/api/printer") {
+                    await route.fulfill({ json: { ok: true, transport: "bluetooth", label_mm: [40, 30] } });
+                } else if (path === "/api/print" && req.method() === "POST") {
+                    prints.push({ url: req.url(), body: req.postData() });
+                    await route.fulfill({ json: { ok: true, label_mm: [40, 30] } });
+                } else {
+                    await route.fulfill({ json: { ok: true, attached: false, port: null } });
+                }
+            });
+            await loadSample(page, site.url);
+            const settings = await page.locator("main").textContent();
+            expect(settings).toContain("This phone prints over Bluetooth");
+            expect(settings).not.toContain("Print bridge URL");
+            expect(settings).not.toContain("Status LED");
+
+            await page.getByRole("button", { name: "Browse" }).click();
+            const tree = page.locator(".tree");
+            await tree.getByText("Box 1: Passives").click();
+            await tree.locator("summary").filter({ hasText: "Bag 1: 0805 resistors" }).waitFor();
+            await tree.getByRole("button", { name: "Label" }).first().click();
+            const modal = page.locator(".modal");
+            await modal.getByText("read from the printer over bluetooth").waitFor();
+            expect(await modal.textContent()).not.toContain("tprint.py");
+            await modal.getByRole("button", { name: "Print" }).click();
+            await page.getByText("Printed the label for Box 1").waitFor();
+            expect(prints).toEqual([{ url: `${site.url}/api/print?density=4&label=1`, body: null }]);
+            const calls = () => page.evaluate(() => (window as unknown as { calls: { staged: string[]; saved: string[][] } }).calls);
+            const staged = (await calls()).staged;
+            expect(staged).toHaveLength(1);
+            const read = await readBarcodes(new Uint8Array(Buffer.from(staged[0].split(",")[1], "base64")), { formats: ["QRCode"] });
+            expect(read.map((r) => r.text)).toEqual(["qrsort:box:1"]);
+
+            await modal.getByRole("button", { name: "Download PNG" }).click();
+            await page.waitForFunction(() => (window as unknown as { calls: { saved: unknown[] } }).calls.saved.length === 1);
+            await modal.getByRole("button", { name: "Close" }).click();
+            await page.getByRole("button", { name: "Export CSV" }).click();
+            await page.waitForFunction(() => (window as unknown as { calls: { saved: unknown[] } }).calls.saved.length === 2);
+            const [png, csv] = (await calls()).saved;
+            expect(png.slice(0, 2)).toEqual(["box-1.png", "image/png"]);
+            expect(Buffer.from(png[2], "base64").subarray(1, 4).toString()).toBe("PNG");
+            expect(csv[0]).toMatch(/^qr-sort-.*\.csv$/);
+            expect(csv[1]).toBe("text/csv");
+            expect(Buffer.from(csv[2], "base64").toString()).toContain("0805 resistors");
+        } finally {
+            await browser.close();
+        }
+        expect(errors).toEqual([]);
+    }, 60000);
 });

@@ -5,7 +5,8 @@ browser: the camera reads the Data Matrix on DigiKey bags (Mouser and LCSC codes
 barcodes, and as a fallback the label's printed text), items are
 stored in the browser's own database with an optional photo, and bags and boxes get QR labels from
 the Supvan thermal printer through [tprint](../thermal-printer). To retrieve something, the camera
-reads the box labels on the shelf and points left or right until the right box is in view.
+reads the box labels on the shelf and points left or right until the right box is in view. On
+Android it also comes as an app that prints from the phone itself.
 
 ## Setup
 
@@ -22,6 +23,21 @@ The bridge (`bridge.py`) serves `dist/` and prints through `~/thermal-printer/tp
 (`--tprint` or `TPRINT` to point elsewhere). The app itself needs only a static server; without
 the bridge, labels download as PNG files for `tprint.py -i`. Cameras only work on `localhost` or
 HTTPS, hence `serve-tls` for phones.
+
+## Phone app (Android)
+
+```sh
+mise run apk          # android/build/qr-sort.apk; needs ANDROID_HOME (build-tools 34, android-33), a JDK
+mise run apk-install  # adb install -r
+mise run apk-check    # install, then check camera, decoder, text reader, api from inside the WebView
+```
+
+The same app in a WebView, its files inside the APK, printing straight from the phone over
+Bluetooth: no computer, no certificate, and offline except for the Drive import. Allow "Nearby
+devices" and the camera on first start. The printer is found by its name (`T0...`, paired or not)
+and remembered. Android 8 or newer. The app keeps its own records, apart from any browser's; a
+backup (Settings) moves them, without photos. The printer protocol is compiled in from the
+thermal-printer checkout next to `tprint.py` (`TPRINT` to point elsewhere).
 
 ## Use
 
@@ -161,13 +177,25 @@ classDiagram
     label --> printer : PNG
     printer --> Bridge : HTTP
     Bridge --> tprint
+    class MainActivity { android: WebView, assets, camera, file pickers }
+    class Api { android: /api/printer /api/print /api/led }
+    class Labels { fit() as the bridge fits }
+    class Bluetooth { connect() saved, paired, discovered }
+    class BtPrinter { tprint's Java port, from thermal-printer }
+    printer --> MainActivity : in the app, /api/* answered in the WebView
+    printer --> Api : QrSortNative.stage(png), then POST names its token
+    MainActivity --> Api
+    Api --> Labels
+    Api --> Bluetooth
+    Bluetooth --> BtPrinter : RFCOMM
 ```
 
 ## Tests
 
 ```sh
 mise run test     # bun unit tests (parser, values, marker, model, auto capture, labels, store, decoder, CSV,
-                  # import, the Drive script on stand-in services) + pytest for the bridge
-mise run e2e      # the built app in Chromium with a fake camera showing bag codes
+                  # import, the Drive script on stand-in services, printing) + pytest for the bridge and
+                  # the Android app's Java on the JVM
+mise run e2e      # the built app in Chromium with a fake camera showing bag codes, also as the app's WebView sees it
 mise run fw-test  # the LED firmware's line protocol, on this machine
 ```

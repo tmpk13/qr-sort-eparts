@@ -6,7 +6,7 @@ import { canvasPng, renderLabel } from "./label.ts";
 import { display, isUnidentified, itemName, itemTag, qrPayload, title, unidentifiedKind, type Bag, type Item }
     from "./model.ts";
 import { TYPES } from "./parse.ts";
-import { downloadBlob, printPng, printerInfo, type PrinterInfo } from "./printer.ts";
+import { downloadBlob, nativeApp, printPng, printerInfo, type PrinterInfo } from "./printer.ts";
 import { Camera, Decoder, DIGITAL_ZOOM, Scanner, type Detection, type FrameInfo, type ZoomRange } from "./scanner.ts";
 import { settings, useSettings } from "./settings.ts";
 import { store } from "./store.ts";
@@ -357,7 +357,7 @@ export function LabelDialog(p: { id: string; name: string; onClose: () => void }
                 </button>
                 <button class="btn" disabled={!canvas} onClick={download}>Download PNG</button>
             </div>
-            <p class="hint">A downloaded label prints with: uv run ~/thermal-printer/tprint.py -i {p.id}.png</p>
+            {!nativeApp() && <p class="hint">A downloaded label prints with: uv run ~/thermal-printer/tprint.py -i {p.id}.png</p>}
         </Modal>
     );
 }

@@ -43,3 +43,6 @@
 - Import from Google Drive: an Apps Script web app (drive/) answers with every CSV file and Sheet in
   a folder; Settings > Import matches columns by heading, files rows by bag, box and shelf name or
   number, and skips rows imported before. Local CSV files import the same way.
+- Android app: the whole app in a WebView with its files in the APK, printing from the phone over
+  Bluetooth through thermal-printer's Java protocol port; labels fitted as the bridge fits them (JVM
+  tests against `bridge.py`); exports through the save dialog; app-mode browser test.

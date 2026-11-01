@@ -1,7 +1,7 @@
 // Settings: scanning defaults, the marker count, the print bridge, label size, camera choice, imports
 // and backups.
 import { useState } from "preact/hooks";
-import { bridgeUrl, downloadBlob, printerInfo, type PrinterInfo } from "../printer.ts";
+import { bridgeUrl, downloadBlob, nativeApp, printerInfo, type PrinterInfo } from "../printer.ts";
 import { DEFAULTS, useSettings } from "../settings.ts";
 import type { Item } from "../model.ts";
 import { blankItem, store, useData } from "../store.ts";
@@ -18,6 +18,7 @@ export function SettingsView() {
     const [testing, setTesting] = useState(false);
     const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
     const [led, setLed] = useState("");
+    const inApp = !!nativeApp();
 
     const testLed = async () => {
         try {
@@ -133,7 +134,8 @@ export function SettingsView() {
 
             <MarkerPanel />
 
-            <div class="panel stack">
+            {/* The LED hangs off the bridge's computer, so the phone app has none. */}
+            {!inApp && <div class="panel stack">
                 <h2 style="margin:0">Status LED</h2>
                 <Toggle label="Show the scan status on an LED attached to the bridge" value={s.led}
                     onChange={(v) => setS({ led: v })} />
@@ -145,13 +147,20 @@ export function SettingsView() {
                     Green: saved. Magenta: saved unidentified, with a code. Violet: saved unidentified, with no
                     code. Orange: that label was counted already. Red: error. Nothing happens when no LED is attached.
                 </p>
-            </div>
+            </div>}
 
             <div class="panel stack">
                 <h2 style="margin:0">Printing</h2>
-                <Field label="Print bridge URL (empty: the server this page came from)">
-                    <input value={s.bridgeUrl} placeholder="http://localhost:8790" onInput={(e) => setS({ bridgeUrl: val(e) })} />
-                </Field>
+                {inApp ? (
+                    <p class="hint">
+                        This phone prints over Bluetooth. The printer is found by its name (T0...), paired or not, and
+                        remembered; allow "Nearby devices" when asked.
+                    </p>
+                ) : (
+                    <Field label="Print bridge URL (empty: the server this page came from)">
+                        <input value={s.bridgeUrl} placeholder="http://localhost:8790" onInput={(e) => setS({ bridgeUrl: val(e) })} />
+                    </Field>
+                )}
                 <div class="row">
                     <button class="btn" onClick={test} disabled={testing}>{testing ? "Asking..." : "Test printer"}</button>
                     {info && (
@@ -171,7 +180,7 @@ export function SettingsView() {
                         <input type="number" min="0" max="15" value={s.density} onInput={(e) => setS({ density: Math.min(15, Math.max(0, Number(val(e)) || 0)) })} />
                     </Field>
                 </div>
-                <p class="hint">The size is read from the printer whenever the bridge can reach it; these values are the fallback.</p>
+                <p class="hint">The size is read from the printer whenever it can be reached; these values are the fallback.</p>
             </div>
 
             <div class="panel stack">

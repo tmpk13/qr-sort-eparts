@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A bag label: a QR code on a card, inside the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="108dp" android:height="108dp"
+        android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#fdf6e3"
+          android:pathData="M40,37h28a4,4 0 0 1 4,4v28a4,4 0 0 1 -4,4h-28a4,4 0 0 1 -4,-4v-28a4,4 0 0 1 4,-4z" />
+    <path android:fillColor="#002b36" android:fillType="evenOdd"
+          android:pathData="M41,42h10v10h-10z M43,44v6h6v-6z M45,46h2v2h-2z
+                            M57,42h10v10h-10z M59,44v6h6v-6z M61,46h2v2h-2z
+                            M41,58h10v10h-10z M43,60v6h6v-6z M45,62h2v2h-2z" />
+    <path android:fillColor="#002b36"
+          android:pathData="M53,42h2v4h-2z M53,48h2v2h-2z M41,54h2v2h-2z M45,54h4v2h-4z
+                            M53,52h4v2h-4z M59,54h2v2h-2z M63,54h4v2h-4z M53,58h2v4h-2z
+                            M57,58h4v2h-4z M63,60h2v2h-2z M57,62h2v2h-2z M61,64h6v2h-6z
+                            M53,64h4v2h-4z M65,56h2v2h-2z" />
+</vector>
