@@ -1,0 +1,63 @@
+# Records
+
+## Shelf order
+
+- **Shelf order**: boxes carry a position, 1 at the left. Moving a box renumbers both shelves
+  1..n in one transaction so there are never gaps or duplicates; the guidance is just the
+  difference of two positions.
+
+## Records
+
+- **One record per bag**: an earlier version kept one record per part number per box and summed
+  the quantities of later bags into it. That hid how many bags there were and what each held, so
+  every bag is now a record of its own. What stays is the rescan check: a new record whose label
+  (its raw code, or a code an earlier version summed in, kept in `merged`) is already recorded in
+  the same place (the box, else the bag, else the batch, else "loose") is not saved again ("already
+  counted"); autofocus hunting and a bag shown twice would otherwise double it. Moving items never
+  combines them. Records summed by the earlier version keep their totals; their labels' own
+  quantities are still in `raw` and `merged` if they ever need splitting.
+- **Bag quantity vs count**: `qty` is what the label said, `count` the number on hand, starting
+  equal. Older records get `count = qty` when read.
+- **Item numbers**: items keep their UUID key; `seq` is the short id shown as `I-12`, from an "item"
+  counter. Database version 2 numbers existing items in creation order inside the upgrade
+  transaction; restoring a version 1 backup does the same after the highest number present.
+- **Unidentified is a flag**: keeping unidentified scans out of the bag being filled lost track of
+  where those bags went, so they are now saved where they were scanned and carry an "unidentified"
+  entry in `flags`. The store sets it on a new record with neither a part number nor a name, and
+  clears it when one appears; moving the record, or its bag, never touches it. That rule lives in
+  the store's `put`, so the draft, the item dialog and edit mode cannot disagree. The kind is
+  derived: with a raw code it is an unidentified code (magenta), without one a bag added with a
+  photo (violet). Records from before flags get the flag from their source ("unknown" or "photo")
+  when read. Browse lists them in their bags and also in two lists of their own.
+- **No automatic photo**: without a code there is nothing to tell a bag in view from an empty
+  table, so a bag with no code is added by hand, where the form can take the camera's picture or a
+  chosen one. A by-hand record with no code, no photo, no part number and no name is refused, as
+  nothing could identify it later. A picture chosen with "Scan a photo" in which nothing reads opens
+  that form with it rather than saving it, since it may just be a bad shot.
+- **Backups and photos**: backups leave photos out, so a bag added with only a photo comes back
+  from a restore with nothing to identify it by. Identify those before relying on a backup.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Code: code, no part number
+    [*] --> Photo: added by hand, photo only
+    [*] --> Item: code with a part number, or a name given
+    Code --> Code: moved, or its bag moved
+    Photo --> Photo: moved, or its bag moved
+    Code --> Item: part number or name
+    Photo --> Item: part number or name
+```
+
+## Values and sorting
+
+- **Values**: none of the bag codes carry the component value, so it is read from the part number
+  for the common resistor and capacitor families (Yageo RC/CC, Vishay CRCW, Panasonic ERJ/ECJ,
+  Stackpole, KOA, Bourns, UniOhm, TDK, KEMET, Samsung CL, Murata GRM, AVX) and from a label
+  description ("RES 10K OHM", "CAP CER 0.1UF"), where the word in front picks the unit so an
+  inductor's resistance is not taken for its value. TDK's pattern is tried before KEMET's: KEMET's
+  shape also matches TDK numbers, reading the dielectric "X7R" as the value 7.1 pF. Values are
+  written with an engineering prefix ("4.7k", "100R", "100nF", "2200uF"), parsed back to numbers
+  for sorting, and filled in once for older records; a value cleared by hand stays cleared.
+- **Sorting by type**: types in the order of the type list (passives first), ones typed in by hand
+  after, none last; then value by size; then name, with unidentified records last. A box's
+  "All parts" list is drawn only while open, so its photos are not loaded twice for every box.
