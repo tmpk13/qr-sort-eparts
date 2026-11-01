@@ -1,5 +1,7 @@
 # Notes
 
+## Printing bridge
+
 - **Printing through tprint, not WebHID**: the printer protocol already lives in
   `~/thermal-printer/tprint.py` (USB HID and Bluetooth RFCOMM, LZMA blocks). A Python bridge
   imports that file and exposes `/api/printer` and `/api/print`; the browser renders the whole
@@ -14,6 +16,9 @@
   origin can print only with `--cors-origin`; POSTs with a foreign `Origin` get 403, since a
   browser sends simple POSTs cross-origin without asking.
 - **Port 8790**: 8787 was already taken by another local service here.
+
+## Reading bag codes
+
 - **Decoding**: zxing-wasm (zxing-cpp) reads Data Matrix far better than the pure JS readers on
   photos of small bag codes. It runs in a Web Worker with the frame's pixel buffer transferred, at
   most ten frames a second, so the page stays responsive on a phone. The wasm file is copied into
@@ -25,6 +30,9 @@
 - **Type guessing**: a short table of part number families gives a first guess; the type the user
   picks is remembered per family key (leading letters plus one digit, `RC0`, `STM3`, `1N4`) and
   wins over the table next time.
+
+## Auto capture and the overlay
+
 - **Auto capture**: one capture per bag. A code must be seen in two consecutive frames (settle),
   then the same code is ignored until the frame has shown no code for 1.5 s (release). A different
   code captures at once; the same bag removed and shown again captures again, which is right for
@@ -53,13 +61,22 @@ gantt
 - **Overlay geometry**: the video and the overlay canvas sit in the same box with
   `object-fit: contain`, and the canvas gets the decoded frame's intrinsic size, so code outlines
   land on the picture without any coordinate mapping.
+
+## Label rendering
+
 - **Label text**: drawn with the canvas text API then thresholded to black and white. Thresholding
   keeps letters crisp; letting the printer dither anti-aliased gray gives speckled edges. The QR
   code is drawn module by module at a whole number of dots, with a two module quiet zone, the same
   rule as tprint. "qrsort:bag:7" fits a version 1 symbol.
+
+## Shelf order
+
 - **Shelf order**: boxes carry a position, 1 at the left. Moving a box renumbers both shelves
   1..n in one transaction so there are never gaps or duplicates; the guidance is just the
   difference of two positions.
+
+## Tests
+
 - **Store tests**: run on `fake-indexeddb` under bun, which is enough to cover the transactions.
 - **Headless checks**: Firefox's `--screenshot` captures on the load event, before the app's
   asynchronous database open resolves, so it only shows the page background. Playwright's
@@ -67,6 +84,9 @@ gantt
   which exercises the real camera, worker and capture path. Playwright's own downloader fails
   under bun with `ERR_TLS_CERT_ALTNAME_INVALID`; the zips from its `--dry-run` URLs unpacked into
   `~/.cache/ms-playwright/<name>/` with an `INSTALLATION_COMPLETE` marker work.
+
+## Records
+
 - **One record per bag**: an earlier version kept one record per part number per box and summed
   the quantities of later bags into it. That hid how many bags there were and what each held, so
   every bag is now a record of its own. What stays is the rescan check: a new record whose label
@@ -107,6 +127,8 @@ stateDiagram-v2
     Photo --> Item: part number or name
 ```
 
+## Values and sorting
+
 - **Values**: none of the bag codes carry the component value, so it is read from the part number
   for the common resistor and capacitor families (Yageo RC/CC, Vishay CRCW, Panasonic ERJ/ECJ,
   Stackpole, KOA, Bourns, UniOhm, TDK, KEMET, Samsung CL, Murata GRM, AVX) and from a label
@@ -118,6 +140,9 @@ stateDiagram-v2
 - **Sorting by type**: types in the order of the type list (passives first), ones typed in by hand
   after, none last; then value by size; then name, with unidentified records last. A box's
   "All parts" list is drawn only while open, so its photos are not loaded twice for every box.
+
+## Marker count
+
 - **Marker count**: the count written on a bag in a colored marker is read by keeping pixels of
   the picked color (hue within a range, a saturation floor, a brightness band, at a working size of
   1000 pixels), dropping ink areas too small to be writing, cutting the rest out black on white and
@@ -127,6 +152,9 @@ stateDiagram-v2
   (PSM 6). The default minimum confidence is 70 for that reason. Black ink cannot be told from the
   printed label, so a colored marker is needed. The digit read shares the text reader's worker:
   tesseract.js applies parameters given to `recognize` for that job only.
+
+## 1D barcodes and DigiKey references
+
 - **1D barcodes**: only data-identifier fields count (1P, 30P, P, Q, 9D, 1T, 4L, K..., 1V), joined
   across the codes in one frame into an ISO 15434 message, and only when they name a part: 1P/30P,
   a P ending in -ND, or P with Q. Without that, a plain part number like "PIC16F84A" would read as
@@ -135,6 +163,9 @@ stateDiagram-v2
 - **DigiKey customer references**: a DigiKey label without 30P whose P does not end in -ND carries
   the buyer's reference there ("U7", "PROTOCARD" in real data), not a DigiKey number; it goes to the
   notes, not the vendor PN.
+
+## Looking closer and zoom
+
 - **Looking closer**: zxing is asked to return symbols it found but could not decode
   (`returnErrors`). Their bounds, widened 40%, are cut from the full-resolution video (the decoded
   frame is scaled to 1280 wide), enlarged to about 800 px and decoded again inverted, denoised and
@@ -163,6 +194,9 @@ gantt
   frames, regions and photos are cut from the middle 1/zoom of the video, and the video element is
   CSS-scaled by the same factor about its center. The overlay canvas keeps the frame's size with
   `object-fit: contain`, so outlines still land on the code with no mapping.
+
+## Text reading
+
 - **Text reading**: tesseract.js (LSTM engine, English "best_int" data) runs in its own worker,
   loaded on first use from dist/ocr/ (worker, three core builds picked by SIMD support, 3 MB of
   language data), so it works offline and costs nothing until switched on. With code splitting,
@@ -171,9 +205,15 @@ gantt
   confidence among the lines the fields came from; below the threshold an automatic read is
   dropped and a manual one opens for checking. A read is ignored if a code turned up meanwhile.
   `NOMINIFY=1 bun run build.ts` keeps names readable when a bundle error needs a stack.
+
+## Auto capture across restarts
+
 - **Auto capture across restarts**: the "held" code survived stopping the camera, so after
   switching bags the same bag never captured again. Starting the camera and changing the bag or
   batch now reset it.
+
+## Status LED
+
 - **Status LED host side**: the app polls `GET /api/led` at most every 10 s until something is
   attached and sends one color at a time, always ending on the newest, since threaded replies can
   arrive out of order.
@@ -187,6 +227,9 @@ gantt
   bare newline on open to clear any partial line. The protocol is a dependency-free lib so
   `fw-test` runs it on the host; `.cargo/config.toml` stays inside firmware/ because its
   `build.target` applies to every crate below it.
+
+## Drive import through a Worker
+
 - **Drive import through a Worker**: the Workspace may forbid "Anyone" web apps, and a domain-only
   deployment answers a cross-site fetch with a login redirect, so the page cannot fetch from Apps
   Script at all. The script therefore sends instead of answering: a timer runs `push()`, which POSTs
@@ -220,6 +263,9 @@ gantt
   workerd through Miniflare to catch that. Miniflare 5 takes a new options shape
   (`convertV4MiniflareOptions` keeps the old one), and under Bun `dispatchFetch` ignores its undici
   dispatcher, so the test fetches the URL from `mf.ready`.
+
+## Drive script and import mapping
+
 - **Cells from the script, mapping in the app**: the script returns CSV text and each visible
   sheet's display values (part numbers keep leading zeros, quantities may read "1,000"); CSV
   parsing and heading matching happen in `importer.ts`, where they are tested. `Utilities.parseCsv`
@@ -244,6 +290,9 @@ gantt
   its label numbers. Names match ignoring case, inside the box (shelf) the row names, else anywhere.
   The bag named after a file is looked for only in the row's own box, or in no box, so rows naming
   no box never land in another box's copy of it.
+
+## Android app
+
 - **Phone printing as an app, not Web Serial**: Chrome on Android (137+) can open Bluetooth RFCOMM
   through Web Serial, but only to a service found by SDP lookup, and thermal-printer's own app
   falls back to raw channel 1 when the SPP lookup fails, so that path is not known to reach this
@@ -275,6 +324,9 @@ gantt
 - **Separate storage**: the app's IndexedDB is its own, not Chrome's on the same phone; a backup
   moves records between them. Exports go through `QrSortNative.saveFile()` (the system save dialog),
   as a WebView cannot download a blob URL.
+
+## Android device checks
+
 - **Checked on an emulator** (Android 13, WebView 109, older than any updated phone): requests from
   dedicated workers (the decoder's module worker and its wasm, tesseract's worker, engine and
   language data) and bodiless fetch POSTs all reach `shouldInterceptRequest`; the camera opens
