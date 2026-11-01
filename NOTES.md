@@ -196,8 +196,15 @@ gantt
 - **Cells from the script, mapping in the app**: the script returns CSV text and each visible
   sheet's display values (part numbers keep leading zeros, quantities may read "1,000"); CSV
   parsing and heading matching happen in `importer.ts`, where they are tested. `Utilities.parseCsv`
-  is not used. Drive v3 listing with `corpora: "allDrives"` and `supportsAllDrives` reaches shared
-  drives from a folder id alone, and shortcuts are followed.
+  is not used.
+- **Drive script setup**: one file, settings as constants at its top. A project cannot add JSON
+  files, only edit its hidden manifest, so the script avoids needing one: DriveApp instead of the
+  Drive advanced service (which the manifest or the Services panel would have to turn on), and the
+  read-only scopes left as an optional manifest edit. DriveApp reaches shared drives by folder id; a
+  shared drive's top folder has the drive's own id, which is how a folder (or a shortcut's target)
+  is checked to be inside DRIVE_ID: by walking up its parents. Shortcuts out of the drive are not
+  followed, since anyone who can add a file to the folder could otherwise expose any file the
+  script's owner can read. Folders are read once each, so a shortcut back up the tree cannot loop.
 - **Import keys**: a row's key hashes what identifies the bag (part numbers, name, code, date code,
   lot, created), not its count, place or notes, plus the row's occurrence number among rows with the
   same identity across the whole source (`drive:<folder>`, `file:<name>`). Importing again adds only

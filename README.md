@@ -65,18 +65,17 @@ HTTPS, hence `serve-tls` for phones.
 ## Import from Google Drive
 
 `drive/Code.gs` is an Apps Script web app that answers with the cells of every CSV file and Google
-Sheet in one Drive folder (shared drives too). Setup, also written at the top of the script:
+Sheet in one folder of a shared drive. The drive and the folder are set in the script; a request
+carries only the token. Setup, also written at the top of the script:
 
-1. At script.google.com, a new project: `drive/Code.gs` as Code.gs, `drive/appsscript.json` as the
-   manifest (Project Settings > "Show appsscript.json in editor").
-2. Script properties: `FOLDER_ID`, the last part of the folder's URL; `RECURSIVE` = `true` for
-   subfolders.
-3. Run `makeToken` once (grants read-only access, logs the token); `checkFolder` shows what is read.
-4. Deploy > Web app, execute as Me, access Anyone. Settings > Import takes the `/exec` URL and the
+1. At script.google.com, a new project: paste `drive/Code.gs` as Code.gs and fill in `DRIVE_ID` and
+   `FOLDER_ID` (the last part of each one's URL; `RECURSIVE = true` for subfolders).
+2. Run `makeToken` once (grants access, logs the token); `checkFolder` shows what is read.
+3. Deploy > Web app, execute as Me, access Anyone. Settings > Import takes the `/exec` URL and the
    token; `mise run drive-check <url> <token>` asks the same from a terminal.
 
-The token is the only guard on the folder. Workspace domains that forbid "Anyone" deployments cannot
-serve it this way.
+The token is the only guard on the folder, and shortcuts out of the shared drive are not followed.
+Workspace domains that forbid "Anyone" deployments cannot serve it this way.
 
 ## Status LED (optional)
 
