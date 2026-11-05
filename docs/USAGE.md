@@ -2,12 +2,14 @@
 
 ## Use
 
-- **Inventory**: pick or make the bag being filled, start the camera, hold each bag in view. With
+- **Inventory**: pick or make the bag being filled (or pick a box to put bags straight into it, outside
+  any bag), start the camera, hold each bag in view. With
   auto scan on, a bag is captured once it has settled in the frame and the next one only after it
   has been taken away. Auto save stores it at once; otherwise the parsed fields appear for checking.
   A big sign over the picture says what happened: green saved, orange "already counted", magenta
   saved unidentified with a code, violet saved unidentified with no code. Scanning a bag label
-  switches to that bag, scanning a box label puts the current bag in that box. "Retake last" takes
+  switches to that bag, scanning a box label puts the bag being filled in that box, or, with no bag
+  being filled, fills that box itself. "Retake last" takes
   the photo of the bag saved last again. "Add by hand" is for a bag with no code that reads: take
   its photo there and fill in what is known. "Scan a photo" reads a picture instead of the camera
   (opening "Add by hand" with it when nothing in it reads); the slider zooms.
@@ -28,14 +30,16 @@
   shelf: an arrow says how many boxes left or right, a check mark means this box (or this bag).
   Without a target, pointing at a label lists what is in it.
 - **Browse**: shelves, boxes (numbered left to right) and bags as a tree; edit names and places,
-  print labels, open items. Items sort as scanned or by type then value, in each bag and in a box's
-  "All parts" list. "Not placed" collects anything without a home. Edit mode selects with click and
-  shift-click and moves items to a bag, bags to a box, boxes to a shelf. Export CSV.
+  print labels, open items. A box lists its bags, then the items in it outside any bag. Items sort as
+  scanned or by type then value, in each bag and in a box's "All parts" list. "Not placed" collects
+  anything without a home. Edit mode selects with click and shift-click and moves items to a bag or
+  straight into a box, bags to a box, boxes to a shelf. Export CSV.
 - **Import**: in Settings, every CSV file and Google Sheet in a Drive folder (through the Drive
   script and Worker below), or one CSV file. Columns are matched by heading: qr-sort's own CSV and distributor
   order exports; other columns go in the notes. Rows go in the bag, box and shelf they name
-  ("Bag 3", "Bag 3: Resistors" or a name), made when missing, else in a bag named after their file.
-  Importing again adds only new rows.
+  ("Bag 3", "Bag 3: Resistors" or a name), made when missing, else in a bag named after their file. A
+  row naming a box with its Bag cell empty goes straight into the box; without a Bag column, it goes in
+  the file's bag in that box. Importing again adds only new rows.
 - **Settings**: the toggles, text confidence, the marker color, the status LED, the bridge URL and
   label size, the camera, imports, backups, CSV.
 

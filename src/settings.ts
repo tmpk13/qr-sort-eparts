@@ -17,7 +17,7 @@ export interface Settings {
     textFallback: boolean; // read the label's printed text when there is no code
     ocrConfidence: number; // 0-100: text reads below this are not used
     led: boolean; // drive the status LED on the bridge when one is attached
-    currentBagId: string | null; // the bag being filled
+    currentPlaceId: string | null; // the bag being filled, or a box filled directly
     batchMode: boolean; // scans go into the current batch instead of a bag
     currentBatchId: string | null;
     typeHints: Record<string, string>; // part number family -> type chosen by the user
@@ -31,7 +31,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
     autoScan: true, autoSave: true, savePhotos: true, bridgeUrl: "", labelW: 40, labelH: 30, density: 4,
-    cameraId: "", zoom: 1, stills: true, textFallback: false, ocrConfidence: 70, led: true, currentBagId: null,
+    cameraId: "", zoom: 1, stills: true, textFallback: false, ocrConfidence: 70, led: true, currentPlaceId: null,
     batchMode: false, currentBatchId: null, typeHints: {}, sortItems: "scanned", marker: null, readMarker: false,
     markerConfidence: 70, driveUrl: "", driveToken: "",
 };
@@ -65,10 +65,16 @@ class SettingsStore {
 function load(): Settings {
     try {
         const raw = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null;
-        return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
+        return raw ? migrate(JSON.parse(raw)) : { ...DEFAULTS };
     } catch {
         return { ...DEFAULTS };
     }
+}
+
+/** Stored settings over the defaults; older versions kept the bag being filled as currentBagId. */
+export function migrate(stored: Partial<Settings> & { currentBagId?: string | null }): Settings {
+    const { currentBagId, ...rest } = stored;
+    return { ...DEFAULTS, ...rest, currentPlaceId: rest.currentPlaceId ?? currentBagId ?? null };
 }
 
 export const settings = new SettingsStore();

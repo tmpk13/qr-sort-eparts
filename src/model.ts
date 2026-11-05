@@ -34,6 +34,7 @@ export interface Item {
     id: string;
     seq: number; // short number shown as "I-12", unique within this database
     bagId: string | null;
+    boxId: string | null; // the box it sits in directly, outside any bag; null when it is in a bag
     batchId: string | null; // the batch it was scanned in, until that batch is cleared
     type: string;
     value: string; // component value as usually written ("10k", "100nF"); guessed from the part number, editable
@@ -156,7 +157,7 @@ export function randomCode(n = 4): string {
 /** Fills in fields that records from older versions lack. */
 export function normalizeItem(x: Partial<Item> & { id: string }): Item {
     return {
-        seq: 0, bagId: null, batchId: null, type: "", name: "", mpn: "", vendorPn: "", qty: null,
+        seq: 0, bagId: null, boxId: null, batchId: null, type: "", name: "", mpn: "", vendorPn: "", qty: null,
         dateCode: "", lot: "", country: "", notes: "", source: "manual", raw: "", hasPhoto: false, importKey: "",
         created: 0, updated: 0, ...x,
         count: x.count === undefined ? x.qty ?? null : x.count,
@@ -169,14 +170,14 @@ export function normalizeItem(x: Partial<Item> & { id: string }): Item {
 }
 
 /**
- * The place inside which one label counts once: the box when the bag is in one, else the bag, else
- * the batch, else "loose".
+ * The place inside which one label counts once: the box when the bag is in one, else the bag; the
+ * box an item sits in directly; else the batch, else "loose".
  */
-export function scopeOf(item: Pick<Item, "bagId" | "batchId">, data: Pick<Data, "bags">): string {
+export function scopeOf(item: Pick<Item, "bagId" | "boxId" | "batchId">, data: Pick<Data, "bags">): string {
     if (item.bagId) {
         return data.bags.find((b) => b.id === item.bagId)?.boxId ?? item.bagId;
     }
-    return item.batchId ?? "loose";
+    return item.boxId ?? item.batchId ?? "loose";
 }
 
 /**
@@ -256,11 +257,35 @@ export interface Place {
     shelf: Shelf | null;
 }
 
-export function placeOfBag(bagId: string | null, data: Data): Place {
+type Places = Pick<Data, "shelves" | "boxes" | "bags">;
+
+export function placeOfBag(bagId: string | null, data: Places): Place {
     const bag = data.bags.find((b) => b.id === bagId) ?? null;
     const box = data.boxes.find((b) => b.id === bag?.boxId) ?? null;
     const shelf = data.shelves.find((s) => s.id === box?.shelfId) ?? null;
     return { bag, box, shelf };
+}
+
+/** Where an item is: its bag with the bag's box and shelf, or the box it sits in directly. */
+export function placeOfItem(item: Pick<Item, "bagId" | "boxId">, data: Places): Place {
+    if (item.bagId) {
+        return placeOfBag(item.bagId, data);
+    }
+    const box = data.boxes.find((b) => b.id === item.boxId) ?? null;
+    const shelf = data.shelves.find((s) => s.id === box?.shelfId) ?? null;
+    return { bag: null, box, shelf };
+}
+
+/** The bag an item is in, else the box it sits in directly, else null. */
+export function placeIdOf(item: Pick<Item, "bagId" | "boxId">): string | null {
+    return item.bagId ?? item.boxId ?? null;
+}
+
+/** The fields that put an item into a bag ("bag-3"), directly into a box ("box-2"), or nowhere (null). */
+export function placeFields(placeId: string | null): Pick<Item, "bagId" | "boxId"> {
+    const kind = placeId ? kindOf(placeId) : null;
+    return kind === "bag" ? { bagId: placeId, boxId: null } : kind === "box" ? { bagId: null, boxId: placeId }
+        : { bagId: null, boxId: null };
 }
 
 export function placeText(p: Place): string {
@@ -303,7 +328,7 @@ export function search(query: string, data: Data, limit = 50): Hit[] {
         hits.push({ kind, id, score });
     };
     for (const item of data.items) {
-        const place = placeOfBag(item.bagId, data);
+        const place = placeOfItem(item, data);
         const kind = unidentifiedKind(item);
         consider("item", item.id, `${item.mpn} ${item.name} ${itemTag(item)} ${item.value}`,
             [item.vendorPn, item.type, item.notes, item.lot, item.dateCode, display(place.bag), display(place.box),

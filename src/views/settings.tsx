@@ -93,14 +93,14 @@ export function SettingsView() {
             source: "digikey" }));
         await store.saveItem(item(bag2.id, { type: "ic", name: "Single AND gate", mpn: "SN74LVC1G08DBVR",
             vendorPn: "296-8286-1-ND", qty: 10, source: "digikey" }));
-        setS({ currentBagId: bag.id });
+        setS({ currentPlaceId: bag.id });
         toast("Sample data loaded", "ok");
     };
 
     const clearAll = async () => {
         if (confirm("Delete every shelf, box, bag, item and photo in this browser?")) {
             await store.clearAll();
-            setS({ currentBagId: null });
+            setS({ currentPlaceId: null });
             toast("Everything deleted");
         }
     };

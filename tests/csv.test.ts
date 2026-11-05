@@ -26,18 +26,21 @@ describe("CSV export", () => {
                 normalizeItem({ id: "c", seq: 3, batchId: "batch-1", vendorPn: "C1", source: "lcsc" }),
                 normalizeItem({ id: "d", seq: 4, bagId: "bag-2", type: "resistor", mpn: "RC0805FR-0710KL", source: "digikey" }),
                 normalizeItem({ id: "e", seq: 5, source: "unknown", raw: "hello" }),
+                normalizeItem({ id: "f", seq: 6, boxId: "box-2", mpn: "LM358", source: "manual" }),
             ],
             batches: [{ id: "batch-1", code: "K7Q2", name: "", created: 0 }],
         };
         const lines = toCsv(data).split("\r\n");
         expect(lines[0]).toBe(CSV_COLUMNS.join(","));
-        expect(lines).toHaveLength(7);
-        expect(lines[6]).toBe("");
+        expect(lines).toHaveLength(8);
+        expect(lines[7]).toBe("");
         expect(lines[1]).toStartWith("I-2,,,,SN74,,10,10,,,,digikey,,Bag 2,Box 2: Front,Shelf 1: Wall,1,,\"a, b\",,");
         expect(lines[2]).toStartWith("I-4,resistor,10k,,RC0805FR-0710KL,,,,,,,digikey,,Bag 2,Box 2: Front,");
-        expect(lines[3]).toStartWith("I-1,,,,GRM1,,100,60,,,,mouser,,Bag 1: Caps,Box 1,Shelf 1: Wall,2,,,[)> 06 1PGRM1,");
-        expect(lines[3]).toEndWith(",2026-10-23T00:00:00.000Z");
-        expect(lines[4]).toContain("Batch 1 K7Q2");
-        expect(lines[5]).toStartWith("I-5,,,,,,,,,,,unknown,unidentified,,,,,,,hello,");
+        // Straight in a box: after that box's bags, with no bag named.
+        expect(lines[3]).toStartWith("I-6,,,,LM358,,,,,,,manual,,,Box 2: Front,Shelf 1: Wall,1,,");
+        expect(lines[4]).toStartWith("I-1,,,,GRM1,,100,60,,,,mouser,,Bag 1: Caps,Box 1,Shelf 1: Wall,2,,,[)> 06 1PGRM1,");
+        expect(lines[4]).toEndWith(",2026-10-23T00:00:00.000Z");
+        expect(lines[5]).toContain("Batch 1 K7Q2");
+        expect(lines[6]).toStartWith("I-5,,,,,,,,,,,unknown,unidentified,,,,,,,hello,");
     });
 });

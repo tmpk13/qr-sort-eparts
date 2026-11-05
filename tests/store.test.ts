@@ -228,6 +228,43 @@ describe("one record per bag", () => {
     });
 });
 
+describe("items directly in a box", () => {
+    test("they sit in the box, move between bags and boxes, count once per box, and stay when it goes", async () => {
+        const s = await fresh();
+        const box = await s.createBox();
+        const bag = await s.createBag("", box.id);
+        const direct = (await s.saveItem({ ...part(null, { mpn: "A", raw: "A" }), boxId: box.id })).item;
+        expect(s.itemsInBox(box.id).map((i) => i.id)).toEqual([direct.id]);
+        expect(s.itemsIn(null)).toHaveLength(0);
+        // The same label anywhere in the box counts once, in a bag of it or not.
+        expect((await s.saveItem(part(bag.id, { mpn: "A", raw: "A" }))).rescan).toBe(true);
+
+        await s.moveItems([direct.id], bag.id);
+        expect(s.item(direct.id)).toMatchObject({ bagId: bag.id, boxId: null });
+        expect(s.itemsInBox(box.id)).toHaveLength(0);
+        await s.moveItems([direct.id], box.id);
+        expect(s.item(direct.id)).toMatchObject({ bagId: null, boxId: box.id });
+        // A record given a bag leaves the box for it.
+        await s.saveItem({ ...s.item(direct.id)!, bagId: bag.id });
+        expect(s.item(direct.id)).toMatchObject({ bagId: bag.id, boxId: null });
+        await s.moveItems([direct.id], box.id);
+
+        // A batch goes into a box the same way.
+        const batch = await s.createBatch();
+        await s.saveItem(part(null, { mpn: "B", raw: "B", batchId: batch.id }));
+        expect((await s.putBatchIn(batch.id, box.id))).toHaveLength(1);
+        expect(s.itemsInBox(box.id).map((i) => i.mpn)).toEqual(["A", "B"]);
+        expect(await s.putBatchIn(batch.id, bag.id)).toHaveLength(0); // filed already
+
+        // Deleting the box leaves its bags and its loose items unplaced; B is back to its batch.
+        await s.deleteBox(box.id);
+        expect(s.item(direct.id)).toMatchObject({ bagId: null, boxId: null });
+        expect(s.bag(bag.id)?.boxId).toBeNull();
+        expect(s.itemsIn(null).map((i) => i.mpn)).toEqual(["A"]);
+        expect(s.itemsInBatch(batch.id).map((i) => i.mpn)).toEqual(["B"]);
+    });
+});
+
 describe("batches", () => {
     test("a batch collects scans, goes into a bag with its unidentified ones, and clears without losing items", async () => {
         const s = await fresh();
@@ -245,7 +282,7 @@ describe("batches", () => {
         expect(s.itemsInBatch(batch.id).map((i) => `${i.mpn}:${i.qty}`)).toEqual(["X:2", "Z:4", "Z:4", ":null"]);
         expect(s.itemsIn(null)).toHaveLength(0);
 
-        const r = await s.putBatchInBag(batch.id, bag.id);
+        const r = await s.putBatchIn(batch.id, bag.id);
         expect(r).toHaveLength(4);
         expect(s.itemsIn(bag.id).map((i) => `${i.mpn}:${i.qty}`)).toEqual(["X:1", "X:2", "Z:4", "Z:4", ":null"]);
         expect(s.unidentifiedIn([bag.id])).toHaveLength(1);

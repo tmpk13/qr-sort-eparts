@@ -3,8 +3,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { Db, type Backup } from "./db.ts";
 import { findPlace, placeRef, type ImportRow, type Made, type PlaceRef } from "./importer.ts";
-import { emptyData, findRescan, hasIdentity, isUnidentified, makeId, normalizeItem, randomCode, UNIDENTIFIED,
-    unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type Shelf, type Unidentified }
+import { emptyData, findRescan, hasIdentity, isUnidentified, makeId, normalizeItem, placeFields, randomCode,
+    UNIDENTIFIED, unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type Shelf, type Unidentified }
     from "./model.ts";
 
 type Listener = (d: Data) => void;
@@ -70,10 +70,16 @@ export class Store {
         return this.data.batches.find((b) => b.id === id);
     }
 
-    /** Items in a bag, unidentified ones included; with null, the ones in no bag and no batch. */
+    /** Items in a bag, unidentified ones included; with null, the ones in no bag, no box and no batch. */
     itemsIn(bagId: string | null): Item[] {
         return this.data.items
-            .filter((i) => i.bagId === bagId && (bagId !== null || !i.batchId))
+            .filter((i) => i.bagId === bagId && (bagId !== null || (!i.boxId && !i.batchId)))
+            .sort((a, b) => a.created - b.created || a.seq - b.seq);
+    }
+
+    /** Items sitting directly in a box, outside any bag. */
+    itemsInBox(boxId: string): Item[] {
+        return this.data.items.filter((i) => i.boxId === boxId && !i.bagId)
             .sort((a, b) => a.created - b.created || a.seq - b.seq);
     }
 
@@ -216,19 +222,25 @@ export class Store {
         if (isUnidentified(next) && hasIdentity(next)) {
             next.flags = next.flags.filter((f) => f !== UNIDENTIFIED);
         }
+        if (next.bagId) {
+            next.boxId = null; // a bag's box is where the bag is
+        }
         const stored = { ...next, hasPhoto: next.hasPhoto || !!photo, updated: Date.now() };
         await this.db.putItem(stored, photo);
         return { item: stored, rescan: false };
     }
 
-    /** Puts items in a bag (null: out of any bag); unidentified ones stay unidentified. */
-    moveItems(ids: string[], bagId: string | null): Promise<SaveResult[]> {
+    /**
+     * Puts items into a bag ("bag-3"), directly into a box ("box-2"), or out of both (null);
+     * unidentified ones stay unidentified.
+     */
+    moveItems(ids: string[], placeId: string | null): Promise<SaveResult[]> {
         return this.run(async () => {
             const out: SaveResult[] = [];
             for (const id of ids) {
                 const item = this.item(id);
                 if (item) {
-                    out.push(await this.put({ ...item, bagId }));
+                    out.push(await this.put({ ...item, ...placeFields(placeId) }));
                 }
             }
             await this.refresh();
@@ -273,10 +285,13 @@ export class Store {
         });
     }
 
-    /** Puts every item of the batch that is not in a bag yet into the bag; the batch stays as a record. */
-    putBatchInBag(batchId: string, bagId: string): Promise<SaveResult[]> {
-        const ids = this.itemsInBatch(batchId).filter((i) => !i.bagId).map((i) => i.id);
-        return this.moveItems(ids, bagId);
+    /**
+     * Puts every item of the batch that is not in a bag or box yet into the bag, or directly into the
+     * box; the batch stays as a record.
+     */
+    putBatchIn(batchId: string, placeId: string): Promise<SaveResult[]> {
+        const ids = this.itemsInBatch(batchId).filter((i) => !i.bagId && !i.boxId).map((i) => i.id);
+        return this.moveItems(ids, placeId);
     }
 
     /** Removes the batch without removing its items. */
@@ -338,15 +353,18 @@ export class Store {
                     }
                     keys.add(row.key);
                     // A named box or bag is looked for in the place the row names, or anywhere when it names
-                    // none; the bag named after the table only in the row's box, or in no box.
+                    // none; the bag named after the table only in the row's box, or in no box. A row that
+                    // names a box and leaves its Bag cell empty sits directly in the box; without a Bag
+                    // column nothing says so, and it goes in the table's bag in that box.
                     const shelf = row.shelf ? await this.importPlace("shelf", placeRef("shelf", row.shelf), undefined,
                         made) : null;
                     const box = row.box ? await this.importPlace("box", placeRef("box", row.box), shelf ?? undefined,
                         made) : null;
                     const bag = row.bag ? await this.importPlace("bag", placeRef("bag", row.bag), box ?? undefined, made)
-                        : await this.importPlace("bag", { n: null, name: row.table }, box, made);
-                    const r = await this.put({ ...blankItem(bag), ...row.item, bagId: bag, batchId: null,
-                        importKey: row.key });
+                        : box && row.bag !== null ? null
+                            : await this.importPlace("bag", { n: null, name: row.table }, box, made);
+                    const r = await this.put({ ...blankItem(bag), ...row.item, bagId: bag, boxId: bag ? null : box,
+                        batchId: null, importKey: row.key });
                     if (!r.rescan) {
                         this.data.items.push(r.item);
                     }
@@ -426,7 +444,7 @@ export function useData(): Data {
 
 export function blankItem(bagId: string | null, batchId: string | null = null): Item {
     const now = Date.now();
-    return { id: crypto.randomUUID(), seq: 0, bagId, batchId, type: "", value: "", name: "", mpn: "", vendorPn: "",
+    return { id: crypto.randomUUID(), seq: 0, bagId, boxId: null, batchId, type: "", value: "", name: "", mpn: "", vendorPn: "",
         qty: null, count: null, dateCode: "", lot: "", country: "", notes: "", source: "manual", raw: "", merged: [],
         flags: [], hasPhoto: false, importKey: "", created: now, updated: now };
 }

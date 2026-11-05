@@ -1,8 +1,8 @@
 // Find: search for an item, bag or box, then follow the camera's directions along the shelf.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ledSteady } from "../led.ts";
-import { display, guide, itemName, itemTag, parseQrPayload, placeOfBag, placeText, search, sortItems, title, type Bag,
-    type Box, type Data, type Hit, type LabelKind } from "../model.ts";
+import { display, guide, itemName, itemTag, kindOf, parseQrPayload, placeOfBag, placeOfItem, placeText, search,
+    sortItems, title, type Bag, type Box, type Data, type Hit, type Item, type LabelKind } from "../model.ts";
 import { goTo } from "../nav.ts";
 import { FORMATS_LABELS, type Detection } from "../scanner.ts";
 import { useSettings } from "../settings.ts";
@@ -11,7 +11,9 @@ import { CameraPanel, ItemTitle, QtyBadge, Thumb, val, waitingClass } from "../u
 
 interface Target {
     hit: Hit;
+    name: string; // what is looked for, in short: "I-3 SN74LVC1G08DBVR", "Bag 3: Logic"
     text: string;
+    item: Item | null;
     bag: Bag | null;
     box: Box | null;
 }
@@ -25,20 +27,22 @@ function resolve(hit: Hit | null, data: Data): Target | null {
         if (!item) {
             return null;
         }
-        const p = placeOfBag(item.bagId, data);
+        const p = placeOfItem(item, data);
         const value = item.value ? `${item.value} ` : "";
-        return { hit, text: `${itemTag(item)} ${value}${itemName(item)}: ${placeText(p)}`, bag: p.bag, box: p.box };
+        return { hit, name: `${itemTag(item)} ${itemName(item)}`,
+            text: `${itemTag(item)} ${value}${itemName(item)}: ${placeText(p)}`, item, bag: p.bag, box: p.box };
     }
     if (hit.kind === "bag") {
         const p = placeOfBag(hit.id, data);
-        return p.bag ? { hit, text: placeText(p), bag: p.bag, box: p.box } : null;
+        return p.bag ? { hit, name: display(p.bag), text: placeText(p), item: null, bag: p.bag, box: p.box } : null;
     }
     const box = data.boxes.find((b) => b.id === hit.id);
     if (!box) {
         return null;
     }
     const shelf = data.shelves.find((s) => s.id === box.shelfId);
-    return { hit, text: placeText({ bag: null, box, shelf: shelf ?? null }), bag: null, box };
+    return { hit, name: display(box), text: placeText({ bag: null, box, shelf: shelf ?? null }), item: null, bag: null,
+        box };
 }
 
 interface Seen {
@@ -68,7 +72,7 @@ export function guidance(seen: Seen | null, target: Target | null): Guidance | n
         return { cls: "wrong", arrow: "none", text: `${title(seen.id)} is not in the database` };
     }
     if (!target.box) {
-        return { cls: "", arrow: "none", text: `${display(target.bag)} is not in any box yet` };
+        return { cls: "", arrow: "none", text: `${target.bag ? display(target.bag) : target.name} is not in any box yet` };
     }
     if (!seenBox) {
         return { cls: "wrong", arrow: "none", text: `${display(seenBag)} is loose; look for ${display(target.box)}` };
@@ -78,7 +82,9 @@ export function guidance(seen: Seen | null, target: Target | null): Guidance | n
         case "here":
             return target.bag
                 ? { cls: "here", arrow: "check", text: `This box. Look for ${display(target.bag)} inside` }
-                : { cls: "here", arrow: "check", text: `This is it: ${display(seenBox)}` };
+                : target.item
+                    ? { cls: "here", arrow: "check", text: `This box. ${target.name} is in it, outside the bags` }
+                    : { cls: "here", arrow: "check", text: `This is it: ${display(seenBox)}` };
         case "left":
         case "right":
             return { cls: "", arrow: g.kind, text: `${g.steps} to the ${g.kind}` };
@@ -210,7 +216,7 @@ export function FindView() {
                 <div class="panel">
                     <h2>{seenBag ? display(seenBag) : seenBox ? display(seenBox) : `${title(seen.id)} is not in the database`}</h2>
                     {seenBag && <p class="hint">{placeText(placeOfBag(seenBag.id, data))}</p>}
-                    {seenBag && <ItemList bagId={seenBag.id} onPick={(id) => goTo("browse", { itemId: id })} />}
+                    {seenBag && <ItemList placeId={seenBag.id} onPick={(id) => goTo("browse", { itemId: id })} />}
                     {seenBox && (
                         <ul class="list">
                             {store.bagsIn(seenBox.id).map((b) => (
@@ -219,8 +225,15 @@ export function FindView() {
                                     <span class="badge">{store.itemsIn(b.id).length} items</span>
                                 </li>
                             ))}
-                            {!store.bagsIn(seenBox.id).length && <li class="muted">Empty box</li>}
+                            {!store.bagsIn(seenBox.id).length && !store.itemsInBox(seenBox.id).length
+                                && <li class="muted">Empty box</li>}
                         </ul>
+                    )}
+                    {seenBox && store.itemsInBox(seenBox.id).length > 0 && (
+                        <>
+                            <h3>Outside any bag</h3>
+                            <ItemList placeId={seenBox.id} onPick={(id) => goTo("browse", { itemId: id })} />
+                        </>
                     )}
                 </div>
             )}
@@ -228,9 +241,11 @@ export function FindView() {
     );
 }
 
-export function ItemList(p: { bagId: string; onPick?: (id: string) => void; focus?: string | null }) {
+/** The items in a bag, or those sitting directly in a box. */
+export function ItemList(p: { placeId: string; onPick?: (id: string) => void; focus?: string | null }) {
     const [s] = useSettings();
-    const items = sortItems(store.itemsIn(p.bagId), s.sortItems);
+    const inBox = kindOf(p.placeId) === "box";
+    const items = sortItems(inBox ? store.itemsInBox(p.placeId) : store.itemsIn(p.placeId), s.sortItems);
     return (
         <ul class="list">
             {items.map((item) => (
@@ -244,7 +259,7 @@ export function ItemList(p: { bagId: string; onPick?: (id: string) => void; focu
                     <QtyBadge item={item} />
                 </li>
             ))}
-            {!items.length && <li class="muted">Empty bag</li>}
+            {!items.length && <li class="muted">{inBox ? "Nothing outside the bags" : "Empty bag"}</li>}
         </ul>
     );
 }

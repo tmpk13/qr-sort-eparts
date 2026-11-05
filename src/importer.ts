@@ -17,7 +17,7 @@ export interface ImportRow {
     table: string; // rows that name no bag go in a bag named after their table
     key: string; // the same row imported again has the same key
     item: Partial<Item>;
-    bag: string; // "Bag 3: Resistors", "Bag 3", "Resistors" or ""
+    bag: string | null; // "Bag 3: Resistors", "Bag 3", "Resistors", "" (no bag), or null when the table has no Bag column
     box: string;
     shelf: string;
 }
@@ -260,8 +260,8 @@ export function tableRows(t: Table, hints: Record<string, string> = {}, now = Da
             created: Number.isFinite(created) ? created : now,
         };
         const identity = [mpn, vendorPn, name, code, item.dateCode, item.lot, cell("created")].join("\x1f");
-        rows.push({ table: t.name, key: hash(identity.toLowerCase()), item, bag: cell("bag"), box: cell("box"),
-            shelf: cell("shelf") });
+        rows.push({ table: t.name, key: hash(identity.toLowerCase()), item, bag: at.bag === undefined ? null : cell("bag"),
+            box: cell("box"), shelf: cell("shelf") });
     }
     return { rows, skipped, error: "" };
 }

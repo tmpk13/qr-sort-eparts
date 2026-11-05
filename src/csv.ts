@@ -1,5 +1,5 @@
 // Spreadsheet export: one row per item, its place spelled out, sorted shelf by shelf.
-import { batchTitle, display, itemTag, placeOfBag, printable, type Data } from "./model.ts";
+import { batchTitle, display, itemTag, placeOfItem, printable, type Data } from "./model.ts";
 
 export const CSV_COLUMNS = ["id", "type", "value", "name", "mpn", "vendor_pn", "bag_qty", "count", "date_code", "lot",
     "country", "source", "flags", "bag", "box", "shelf", "position", "batch", "notes", "code", "created"];
@@ -15,7 +15,7 @@ export function csvCell(v: string | number | null | undefined): string {
 
 export function toCsv(data: Data): string {
     const rows = data.items.map((item) => {
-        const p = placeOfBag(item.bagId, data);
+        const p = placeOfItem(item, data);
         const batch = data.batches.find((b) => b.id === item.batchId);
         // Placed things first (shelf, then position on it, box, bag), the rest after them.
         const sortKey = [p.shelf ? "0" : "1", display(p.shelf), String(p.box?.position ?? 9999).padStart(4, "0"),

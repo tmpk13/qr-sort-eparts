@@ -1,8 +1,8 @@
 // Inventory: scan bags into the current bag or batch, with auto capture, auto save and photos.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readMarkerCount } from "../marker.ts";
-import { batchTitle, display, hasIdentity, itemName, itemTag, isUnidentified, parseQrPayload, placeOfBag, placeText,
-    title, UNIDENTIFIED, unidentifiedKind, type Item, type LabelKind, type Unidentified } from "../model.ts";
+import { batchTitle, display, hasIdentity, itemName, itemTag, isUnidentified, parseQrPayload, placeFields, placeOfItem,
+    placeText, title, UNIDENTIFIED, unidentifiedKind, type Item, type LabelKind, type Unidentified } from "../model.ts";
 import { goTo } from "../nav.ts";
 import { ledFlash, ledSteady } from "../led.ts";
 import { readText, warmUp } from "../ocr.ts";
@@ -11,16 +11,19 @@ import { AutoCapture, FORMATS_PARTS, pickCode, type Camera, type Decoder, type D
 import { settings, useSettings, type Settings } from "../settings.ts";
 import { blankItem, store, useData, type SaveResult } from "../store.ts";
 import { valueFromDescription, valueFromPartNumber } from "../value.ts";
-import { BlobImage, CameraPanel, ItemForm, ItemTitle, QtyBadge, Thumb, Toggle, toast, val, waitingClass, type Flash }
-    from "../ui.tsx";
+import { BlobImage, CameraPanel, ItemForm, ItemTitle, PlaceSelect, QtyBadge, Thumb, Toggle, toast, waitingClass,
+    type Flash } from "../ui.tsx";
 
+/** Where a scan goes: a bag, a box directly, or a batch. */
 export interface Target {
     bagId: string | null;
+    boxId: string | null;
     batchId: string | null;
 }
 
 export function itemFromParsed(parsed: Parsed, target: Target, s: Settings): Item {
     const item = blankItem(target.bagId, target.batchId);
+    item.boxId = target.boxId;
     item.source = parsed.source;
     item.raw = parsed.raw;
     item.mpn = parsed.mpn;
@@ -65,9 +68,16 @@ function waitingText(codes: number, photos: number): string {
     return `${parts.join(" and ")} ${codes + photos === 1 ? "waits" : "wait"} to be identified.`;
 }
 
-/** Where a record is: its bag, else its batch. */
-function whereText(item: Pick<Item, "bagId" | "batchId">): string {
-    return display(store.bag(item.bagId)) || (item.batchId ? title(item.batchId) : "no bag");
+/** Where a record is: its bag, else the box it sits in, else its batch. */
+function whereText(item: Pick<Item, "bagId" | "boxId" | "batchId">): string {
+    return display(store.bag(item.bagId)) || display(store.box(item.boxId)) || (item.batchId ? title(item.batchId)
+        : "no bag or box");
+}
+
+/** The bag or box being filled, while it still exists. */
+function fillingId(): string | null {
+    const id = settings.value.currentPlaceId;
+    return store.bag(id) || store.box(id) ? id : null;
 }
 
 /** What the user is told after a save, and the matching camera sign and LED color. */
@@ -104,7 +114,7 @@ export function InventoryView() {
     const [photo, setPhoto] = useState<Blob | null>(null);
     const [flash, setFlash] = useState<Flash | null>(null);
     const [textStatus, setTextStatus] = useState("");
-    const [batchBag, setBatchBag] = useState("");
+    const [batchPlace, setBatchPlace] = useState<string | null>(null);
     const [lastId, setLastId] = useState<string | null>(null);
     const rig = useRef<{ camera: Camera; decoder: Decoder } | null>(null);
     const last = useRef<Detection[]>([]);
@@ -118,13 +128,13 @@ export function InventoryView() {
     const draftRef = useRef(draft);
     draftRef.current = draft;
 
-    const bag = store.bag(s.currentBagId) ?? null;
+    const bag = store.bag(s.currentPlaceId) ?? null;
     const batch = store.batch(s.currentBatchId) ?? null;
     const batchItems = batch ? data.items.filter((i) => i.batchId === batch.id) : [];
-    const waiting = batchItems.filter((i) => !i.bagId).length;
+    const waiting = batchItems.filter((i) => !i.bagId && !i.boxId).length;
     const codes = data.items.filter((i) => unidentifiedKind(i) === "code").length;
     const photos = data.items.filter((i) => unidentifiedKind(i) === "photo").length;
-    const place = placeOfBag(s.currentBagId, data);
+    const place = placeOfItem(placeFields(s.currentPlaceId), data);
     const recent = useMemo(() => [...data.items].sort((a, b) => b.updated - a.updated).slice(0, 8), [data.items]);
     const lastItem = store.item(lastId);
     const markerOn = s.readMarker && !!s.marker;
@@ -136,25 +146,28 @@ export function InventoryView() {
     }, [cameraOn, s.textFallback, markerOn]);
     useEffect(() => () => ledSteady("off"), []);
     // A new destination, so the bag in view may be meant for it: let it capture again.
-    useEffect(() => auto.current.reset(), [s.currentBagId, s.batchMode, s.currentBatchId]);
+    useEffect(() => auto.current.reset(), [s.currentPlaceId, s.batchMode, s.currentBatchId]);
 
     const show = (f: Flash) => {
         setFlash(f);
         ledFlash(f.kind === "ok" ? "ok" : f.kind);
     };
 
-    /** Where a scan goes now: the current batch in batch mode (made on first use), else the current bag. */
+    /**
+     * Where a scan goes now: the current batch in batch mode (made on first use), else the bag being
+     * filled, or the box filled directly.
+     */
     async function target(): Promise<Target> {
         const cur = settings.value;
         if (!cur.batchMode) {
-            return { bagId: cur.currentBagId, batchId: null };
+            return { ...placeFields(fillingId()), batchId: null };
         }
         let id = store.batch(cur.currentBatchId)?.id ?? null;
         if (!id) {
             id = (await store.createBatch()).id;
             settings.set({ currentBatchId: id });
         }
-        return { bagId: null, batchId: id };
+        return { bagId: null, boxId: null, batchId: id };
     }
 
     const onFrame = (dets: Detection[], camera: Camera, misses: Detection[]) => {
@@ -335,23 +348,28 @@ export function InventoryView() {
             if (!b) {
                 toast(`${title(id)} is not in the database`, "err");
                 ledFlash("err");
-            } else if (b.id !== settings.value.currentBagId) {
-                setS({ currentBagId: b.id });
-                setBatchBag(b.id);
+            } else if (b.id !== settings.value.currentPlaceId) {
+                setS({ currentPlaceId: b.id });
+                setBatchPlace(b.id);
                 toast(`Now filling ${display(b)}`);
             }
             return;
         }
         const box = store.box(id);
-        const cur = store.bag(settings.value.currentBagId);
+        const cur = store.bag(settings.value.currentPlaceId);
         if (!box) {
             toast(`${title(id)} is not in the database`, "err");
             ledFlash("err");
-        } else if (!cur) {
-            toast("Pick a bag first, then scan the box label to put it there");
-        } else if (cur.boxId !== box.id) {
-            void store.saveBag({ ...cur, boxId: box.id });
-            toast(`${display(cur)} is now in ${display(box)}`, "ok");
+        } else if (cur) {
+            // A bag is being filled: the label says which box the bag goes in.
+            if (cur.boxId !== box.id) {
+                void store.saveBag({ ...cur, boxId: box.id });
+                toast(`${display(cur)} is now in ${display(box)}`, "ok");
+            }
+        } else if (box.id !== settings.value.currentPlaceId) {
+            setS({ currentPlaceId: box.id });
+            setBatchPlace(box.id);
+            toast(`Now filling ${display(box)} directly, outside any bag`);
         }
     }
 
@@ -439,9 +457,10 @@ export function InventoryView() {
         auto.current.reset();
     }
 
+    /** A new bag to fill, in the box of the bag being filled, or in the box being filled directly. */
     async function newBag(): Promise<void> {
-        const b = await store.createBag("", bag?.boxId ?? null);
-        setS({ currentBagId: b.id });
+        const b = await store.createBag("", bag?.boxId ?? store.box(s.currentPlaceId)?.id ?? null);
+        setS({ currentPlaceId: b.id });
         toast(`Now filling ${display(b)}`);
     }
 
@@ -452,12 +471,12 @@ export function InventoryView() {
     }
 
     async function putBatch(): Promise<void> {
-        const bagId = batchBag || s.currentBagId;
-        if (!batch || !bagId) {
+        const placeId = batchPlace ?? fillingId();
+        if (!batch || !placeId) {
             return;
         }
-        const results = await store.putBatchInBag(batch.id, bagId);
-        toast(`Put ${results.length} items into ${display(store.bag(bagId))}`, "ok");
+        const results = await store.putBatchIn(batch.id, placeId);
+        toast(`Put ${results.length} items into ${display(store.bag(placeId) ?? store.box(placeId))}`, "ok");
     }
 
     async function clearBatch(): Promise<void> {
@@ -544,11 +563,9 @@ export function InventoryView() {
                             <button class="btn danger" onClick={clearBatch}>Clear batch</button>
                         </div>
                         <div class="row">
-                            <select style="flex:1" value={batchBag || s.currentBagId || ""} onChange={(e) => setBatchBag(val(e))}>
-                                <option value="">(pick a bag)</option>
-                                {data.bags.map((b) => <option value={b.id}>{display(b)}</option>)}
-                            </select>
-                            <button class="btn primary" disabled={!waiting || !(batchBag || s.currentBagId)} onClick={putBatch}>
+                            <PlaceSelect style="flex:1" value={batchPlace ?? s.currentPlaceId} label="Bag or box for the batch"
+                                none="(pick a bag or box)" onChange={setBatchPlace} />
+                            <button class="btn primary" disabled={!waiting || !(batchPlace ?? s.currentPlaceId)} onClick={putBatch}>
                                 Put batch in bag
                             </button>
                         </div>
@@ -563,17 +580,17 @@ export function InventoryView() {
                     </div>
                 ))}
                 <div class="row">
-                    <select style="flex:1" value={s.currentBagId ?? ""} aria-label="Current bag"
-                        onChange={(e) => setS({ currentBagId: val(e) || null })}>
-                        <option value="">(no bag)</option>
-                        {data.bags.map((b) => <option value={b.id}>{display(b)}</option>)}
-                    </select>
+                    <PlaceSelect style="flex:1" value={s.currentPlaceId} label="Bag or box being filled" none="(no bag or box)"
+                        onChange={(id) => setS({ currentPlaceId: id })} />
                     <button class="btn" onClick={newBag}>New bag</button>
                 </div>
                 <p class="hint">
                     {s.batchMode ? "The bag above is where label scans point; items go into the batch. "
-                        : bag ? `${placeText(place)}. ` : "Items saved without a bag can be moved later under Browse. "}
-                    Scanning a bag label switches to that bag; scanning a box label puts the current bag in it.
+                        : place.bag ? `${placeText(place)}. `
+                            : place.box ? `Straight into ${placeText(place)}, outside any bag. `
+                                : "Items saved without a bag or box can be moved later under Browse. "}
+                    Scanning a bag label switches to that bag; scanning a box label puts the bag being filled in that
+                    box, or, with no bag being filled, fills the box itself.
                 </p>
             </div>
 

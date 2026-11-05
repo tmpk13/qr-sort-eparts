@@ -126,7 +126,7 @@ describe.skipIf(!enabled)("app in a browser", () => {
 
             // The same label again while filling another bag of the same box: counted once, and the sign says where.
             await page.getByRole("button", { name: "Stop camera" }).click();
-            await page.getByLabel("Current bag").selectOption("bag-2");
+            await page.getByLabel("Bag or box being filled").selectOption("bag-2");
             await page.getByRole("button", { name: "Start camera" }).first().click();
             const moved = page.locator(".camera .flash.elsewhere");
             await moved.waitFor({ timeout: 20000 });
@@ -164,6 +164,10 @@ describe.skipIf(!enabled)("app in a browser", () => {
             await page.locator("select").first().selectOption("bag-3");
             await page.getByRole("button", { name: "Start camera" }).first().click();
             await page.getByText("Bag 3: Logic is now in Box 1: Passives").waitFor({ timeout: 20000 });
+            // With no bag being filled, a box label starts filling that box itself.
+            await page.getByLabel("Bag or box being filled").selectOption("");
+            await page.getByText("Now filling Box 1: Passives directly, outside any bag").waitFor({ timeout: 20000 });
+            expect(await page.getByLabel("Bag or box being filled").inputValue()).toBe("box-1");
             await page.getByRole("button", { name: "Browse" }).click();
             await page.locator(".tree").getByText("Box 1: Passives").click();
             await page.locator(".tree").getByText("Bag 3: Logic").waitFor();
@@ -175,6 +179,43 @@ describe.skipIf(!enabled)("app in a browser", () => {
             await page.locator(".modal").getByText("I-3 Single AND gate").waitFor();
             expect(await page.locator(".tree li.focused").first().textContent()).toContain("I-3");
             await shot(page, "browse-from-find");
+        } finally {
+            await browser.close();
+        }
+        expect(errors).toEqual([]);
+    }, 60000);
+
+    test("a box filled directly: the scan sits in it outside any bag, in Browse and in Find", async () => {
+        const errors: string[] = [];
+        const { browser, page } = await launch(await clip(DK_OLD, "DataMatrix"), errors);
+        try {
+            await loadSample(page, site.url);
+            await page.getByRole("button", { name: "Inventory" }).click();
+            await page.getByLabel("Bag or box being filled").selectOption("box-2");
+            await page.getByText("Straight into Box 2: Semiconductors in Shelf 1: Left wall #2, outside any bag.").waitFor();
+            await page.getByRole("button", { name: "Start camera" }).first().click();
+            const sign = page.locator(".camera .flash.ok");
+            await sign.waitFor({ timeout: 20000 });
+            expect(await sign.textContent()).toBe("Saved I-4 SN74LVC1G08DBVR x10");
+            await page.getByRole("button", { name: "Stop camera" }).click();
+            expect(await page.locator(".list").last().locator("li").filter({ hasText: "I-4" }).textContent())
+                .toContain("Box 2: Semiconductors");
+
+            await page.getByRole("button", { name: "Browse" }).click();
+            const tree = page.locator(".tree");
+            const box = tree.locator("xpath=.//details[summary[contains(., 'Box 2: Semiconductors')]]");
+            await box.locator("xpath=./summary").click();
+            expect(await box.locator("xpath=./summary").textContent()).toContain("1 bags, 2 parts, 20 pieces");
+            const direct = box.locator("details.box-direct");
+            expect(await direct.locator("summary").textContent()).toContain("Outside any bag 1 items");
+            await direct.getByText("I-4 SN74LVC1G08DBVR").waitFor();
+            await shot(page, "box-direct");
+
+            await page.getByRole("button", { name: "Find" }).click();
+            await page.getByPlaceholder(/Part number/).fill("i-4");
+            await page.locator(".list li.clickable").first().click();
+            expect(await page.locator(".target").textContent())
+                .toContain("I-4 SN74LVC1G08DBVR: Box 2: Semiconductors in Shelf 1: Left wall #2");
         } finally {
             await browser.close();
         }
@@ -270,7 +311,7 @@ describe.skipIf(!enabled)("app in a browser", () => {
             await list.locator("li.item").filter({ hasText: "I-3 " }).click({ modifiers: ["Shift"] });
             expect(await list.locator("li.selected").count()).toBe(5);
             await shot(page, "edit-mode");
-            await page.getByLabel("Move items to bag").selectOption("bag-2");
+            await page.getByLabel("Move items to").selectOption("bag-2");
             await page.getByRole("button", { name: "Move items" }).click();
             await page.getByText("Moved 5 items to Bag 2: Ceramic caps").waitFor();
             await list.locator("li.item.unknown").filter({ hasText: "I-4 hello world (unidentified)" }).waitFor();

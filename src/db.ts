@@ -153,12 +153,14 @@ export class Db {
         ]);
     }
 
-    /** Removes the box; its bags stay, unplaced. */
+    /** Removes the box; its bags and the items directly in it stay, unplaced. */
     async deleteBox(id: string): Promise<void> {
-        const tx = this.db.transaction(["boxes", "bags"], "readwrite");
+        const tx = this.db.transaction(["boxes", "bags", "items"], "readwrite");
         const bags = await tx.objectStore("bags").index("boxId").getAll(id);
+        const items = (await tx.objectStore("items").getAll()).filter((i) => i.boxId === id);
         await Promise.all([
             ...bags.map((b) => tx.objectStore("bags").put({ ...b, boxId: null })),
+            ...items.map((i) => tx.objectStore("items").put({ ...i, boxId: null })),
             tx.objectStore("boxes").delete(id),
             tx.done,
         ]);

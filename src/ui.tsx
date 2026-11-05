@@ -3,13 +3,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { canvasPng, renderLabel } from "./label.ts";
-import { display, isUnidentified, itemName, itemTag, qrPayload, title, unidentifiedKind, type Bag, type Item }
-    from "./model.ts";
+import { display, isUnidentified, itemName, itemTag, placeFields, placeIdOf, qrPayload, title, unidentifiedKind,
+    type Item } from "./model.ts";
 import { TYPES } from "./parse.ts";
 import { downloadBlob, nativeApp, printPng, printerInfo, type PrinterInfo } from "./printer.ts";
 import { Camera, Decoder, DIGITAL_ZOOM, Scanner, type Detection, type FrameInfo, type ZoomRange } from "./scanner.ts";
 import { settings, useSettings } from "./settings.ts";
-import { store } from "./store.ts";
+import { store, useData } from "./store.ts";
 import { valueFromPartNumber } from "./value.ts";
 
 // ---- toasts ----
@@ -362,8 +362,37 @@ export function LabelDialog(p: { id: string; name: string; onClose: () => void }
     );
 }
 
+// ---- places ----
+function byNumber<T extends { id: string }>(things: T[]): T[] {
+    return [...things].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+}
+
+/**
+ * A choice of bag or box to put things in ("bag-3", "box-2"); a box means directly in it, outside
+ * any bag. The empty choice comes first and reads as `none`.
+ */
+export function PlaceSelect(p: { value: string | null; onChange: (placeId: string | null) => void; none: string;
+    label: string; boxes?: boolean; style?: string }) {
+    const data = useData();
+    return (
+        <select value={p.value ?? ""} aria-label={p.label} style={p.style} onChange={(e) => p.onChange(val(e) || null)}>
+            <option value="">{p.none}</option>
+            {data.bags.length > 0 && (
+                <optgroup label="Bags">
+                    {byNumber(data.bags).map((b) => <option value={b.id}>{display(b)}</option>)}
+                </optgroup>
+            )}
+            {p.boxes !== false && data.boxes.length > 0 && (
+                <optgroup label="Boxes, outside any bag">
+                    {byNumber(data.boxes).map((b) => <option value={b.id}>{display(b)}</option>)}
+                </optgroup>
+            )}
+        </select>
+    );
+}
+
 // ---- items ----
-export function ItemForm(p: { item: Item; onChange: (i: Item) => void; bags?: Bag[] }) {
+export function ItemForm(p: { item: Item; onChange: (i: Item) => void; place?: boolean }) {
     const set = (patch: Partial<Item>) => p.onChange({ ...p.item, ...patch });
     const used = new Set([...TYPES, ...store.data.items.map((i) => i.type).filter(Boolean)]);
     const vendor = p.item.source === "digikey" ? "DigiKey PN" : p.item.source === "mouser" ? "Mouser PN"
@@ -408,12 +437,10 @@ export function ItemForm(p: { item: Item; onChange: (i: Item) => void; bags?: Ba
             <Field label="Country">
                 <input value={p.item.country} onInput={(e) => set({ country: val(e) })} />
             </Field>
-            {p.bags && (
-                <Field label="Bag">
-                    <select value={p.item.bagId ?? ""} onChange={(e) => set({ bagId: val(e) || null })}>
-                        <option value="">(no bag)</option>
-                        {p.bags.map((b) => <option value={b.id}>{display(b)}</option>)}
-                    </select>
+            {p.place && (
+                <Field label="Bag or box">
+                    <PlaceSelect value={placeIdOf(p.item)} none="(no bag or box)" label="Bag or box"
+                        onChange={(id) => set(placeFields(id))} />
                 </Field>
             )}
             <Field label="Notes" wide>

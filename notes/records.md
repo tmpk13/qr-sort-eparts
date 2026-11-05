@@ -16,6 +16,13 @@
   counted"); autofocus hunting and a bag shown twice would otherwise double it. Moving items never
   combines them. Records summed by the earlier version keep their totals; their labels' own
   quantities are still in `raw` and `merged` if they ever need splitting.
+- **Items straight in a box**: an item carries `boxId` only while it is in no bag; the store clears
+  it whenever a bag is given, so a bagged item's box is always its bag's. A loose item in a box has
+  the box as its rescan scope, the same as the box's bags, so one label counts once anywhere in the
+  box. On import an empty cell in a Bag column means "no bag" (qr-sort's own CSV writes one for these
+  items), while a table without a Bag column says nothing about bags: its rows keep going into the
+  table's bag, so Drive sheets with only a Box or Bin column import as before. The setting for what
+  is being filled is `currentPlaceId` (a bag or a box); `migrate()` carries the old `currentBagId`.
 - **Bag quantity vs count**: `qty` is what the label said, `count` the number on hand, starting
   equal. Older records get `count = qty` when read.
 - **Item numbers**: items keep their UUID key; `seq` is the short id shown as `I-12`, from an "item"

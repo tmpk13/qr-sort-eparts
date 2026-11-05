@@ -3,15 +3,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { toCsv } from "../csv.ts";
 import { readMarkerCount } from "../marker.ts";
-import { batchTitle, display, isUnidentified, itemName, itemTag, printable, sortItems, title, unidentifiedKind,
-    type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf } from "../model.ts";
+import { batchTitle, display, isUnidentified, itemName, itemTag, placeOfItem, printable, sortItems, title,
+    unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
+    from "../model.ts";
 import { takeFocus } from "../nav.ts";
 import { editRows, selectRows, type Row, type RowKind } from "../selection.ts";
 import { downloadBlob } from "../printer.ts";
 import { settings, useSettings } from "../settings.ts";
 import { store, useData } from "../store.ts";
-import { Field, ItemForm, ItemTitle, LabelDialog, Modal, QtyBadge, Thumb, toast, usePhotoUrl, val, waitingClass }
-    from "../ui.tsx";
+import { Field, ItemForm, ItemTitle, LabelDialog, Modal, PlaceSelect, QtyBadge, Thumb, toast, usePhotoUrl, val,
+    waitingClass } from "../ui.tsx";
 import { ItemList } from "./find.tsx";
 
 interface Actions {
@@ -116,13 +117,15 @@ export function BrowseView() {
     );
 }
 
-/** Whether the focused item sits in this bag (or in a bag of this box, or on this shelf). */
+/** Whether the focused item sits in this bag (or in this box, in a bag or not, or on this shelf). */
 function holds(a: Actions, where: { bagId?: string; boxId?: string; shelfId?: string }): boolean {
     const item = store.item(a.focus);
-    const bag = store.bag(item?.bagId);
-    const box = store.box(bag?.boxId);
-    return !!item && ((where.bagId != null && bag?.id === where.bagId) || (where.boxId != null && box?.id === where.boxId)
-        || (where.shelfId != null && box?.shelfId === where.shelfId));
+    if (!item) {
+        return false;
+    }
+    const { bag, box } = placeOfItem(item, store.data);
+    return (where.bagId != null && bag?.id === where.bagId) || (where.boxId != null && box?.id === where.boxId)
+        || (where.shelfId != null && box?.shelfId === where.shelfId);
 }
 
 function ShelfNode(p: { shelf: Shelf; a: Actions }) {
@@ -149,7 +152,8 @@ function unidentifiedNote(items: Item[]): string {
 
 function BoxNode(p: { box: Box; a: Actions }) {
     const bags = store.bagsIn(p.box.id);
-    const items = bags.flatMap((b) => store.itemsIn(b.id));
+    const direct = store.itemsInBox(p.box.id);
+    const items = [...bags.flatMap((b) => store.itemsIn(b.id)), ...direct];
     const pieces = items.reduce((n, i) => n + (i.count ?? 0), 0);
     return (
         <details open={holds(p.a, { boxId: p.box.id })}>
@@ -167,6 +171,12 @@ function BoxNode(p: { box: Box; a: Actions }) {
                     && store.deleteBox(p.box.id)}>Delete</button>
             </div>
             {bags.map((bag) => <BagNode key={bag.id} bag={bag} a={p.a} />)}
+            {direct.length > 0 && (
+                <details open class="box-direct">
+                    <summary>Outside any bag <span class="muted">{direct.length} items{unidentifiedNote(direct)}</span></summary>
+                    <ItemList placeId={p.box.id} onPick={p.a.item} focus={p.a.focus} />
+                </details>
+            )}
             {items.length > 0 && <BoxParts boxId={p.box.id} items={items} a={p.a} />}
         </details>
     );
@@ -194,29 +204,30 @@ function BagNode(p: { bag: Bag; a: Actions }) {
                 <button class="btn small danger" onClick={() => confirm(`Delete ${display(p.bag)} and its ${items.length} items?`)
                     && store.deleteBag(p.bag.id)}>Delete</button>
             </div>
-            <ItemList bagId={p.bag.id} onPick={p.a.item} focus={p.a.focus} />
+            <ItemList placeId={p.bag.id} onPick={p.a.item} focus={p.a.focus} />
         </details>
     );
 }
 
 function BatchNode(p: { batch: Batch; a: Actions }) {
-    const data = useData();
+    useData();
     const items = store.itemsInBatch(p.batch.id);
-    const waiting = items.filter((i) => !i.bagId);
-    const [bagId, setBagId] = useState("");
+    const waiting = items.filter((i) => !i.bagId && !i.boxId);
+    const [placeId, setPlaceId] = useState<string | null>(null);
     const put = async () => {
-        const r = await store.putBatchInBag(p.batch.id, bagId);
-        toast(`Put ${r.length} items into ${display(store.bag(bagId))}`, "ok");
+        if (!placeId) {
+            return;
+        }
+        const r = await store.putBatchIn(p.batch.id, placeId);
+        toast(`Put ${r.length} items into ${display(store.bag(placeId) ?? store.box(placeId))}`, "ok");
     };
     return (
         <details open={!!store.item(p.a.focus) && store.item(p.a.focus)?.batchId === p.batch.id}>
             <summary>{batchTitle(p.batch)} <span class="muted">{items.length} items, {waiting.length} not in a bag</span></summary>
             <div class="row actions">
-                <select value={bagId} onChange={(e) => setBagId(val(e))} aria-label="Bag for the batch">
-                    <option value="">(pick a bag)</option>
-                    {data.bags.map((b) => <option value={b.id}>{display(b)}</option>)}
-                </select>
-                <button class="btn small" disabled={!bagId || !waiting.length} onClick={put}>Put in bag</button>
+                <PlaceSelect value={placeId} label="Bag or box for the batch" none="(pick a bag or box)"
+                    onChange={setPlaceId} />
+                <button class="btn small" disabled={!placeId || !waiting.length} onClick={put}>Put in bag</button>
                 <button class="btn small danger" onClick={() => confirm(`Clear ${batchTitle(p.batch)}? Its items stay.`)
                     && store.clearBatch(p.batch.id)}>Clear batch</button>
             </div>
@@ -236,7 +247,8 @@ function Items(p: { items: Item[]; a: Actions; showPlace?: boolean }) {
                         <ItemTitle item={item} />
                         {p.showPlace && (
                             <div class="small muted">
-                                {display(store.bag(item.bagId)) || (item.batchId ? title(item.batchId) : "not in a bag")}
+                                {display(store.bag(item.bagId)) || display(store.box(item.boxId))
+                                    || (item.batchId ? title(item.batchId) : "not in a bag or box")}
                             </div>
                         )}
                     </div>
@@ -261,7 +273,7 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
     const rows = editRows(p.data, p.order);
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const anchor = useRef<string | null>(null);
-    const [bagTo, setBagTo] = useState("");
+    const [itemTo, setItemTo] = useState<string | null>(null);
     const [boxTo, setBoxTo] = useState("");
     const [shelfTo, setShelfTo] = useState("");
     const present = new Set(rows.map((r) => r.id));
@@ -284,8 +296,8 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
         toast(text, "ok");
     };
     const moveItems = async () => {
-        await store.moveItems(items, bagTo || null);
-        done(`Moved ${items.length} items to ${display(store.bag(bagTo)) || "no bag"}`);
+        await store.moveItems(items, itemTo);
+        done(`Moved ${items.length} items to ${display(store.bag(itemTo) ?? store.box(itemTo)) || "no bag or box"}`);
     };
     const moveBags = async () => {
         await store.moveBags(bags, boxTo || null);
@@ -298,9 +310,9 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
 
     return (
         <div class="stack">
-            <p class="hint">Click to select, shift-click to select a run of the same kind. Items move to a bag,
-                bags (with their items) to a box, boxes to the end of a shelf. Unidentified items stay flagged
-                wherever they go, until they get a part number or a name.</p>
+            <p class="hint">Click to select, shift-click to select a run of the same kind. Items move to a bag or
+                straight into a box, bags (with their items) to a box, boxes to the end of a shelf. Unidentified
+                items stay flagged wherever they go, until they get a part number or a name.</p>
             <ul class="panel list edit-list">
                 {rows.map((row) => row.kind === "head" ? (
                     <li key={`h-${row.id}`} class="head">{row.label}</li>
@@ -321,10 +333,7 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
                     {items.length > 0 && (
                         <div class="row">
                             <span>{items.length} items to</span>
-                            <select value={bagTo} onChange={(e) => setBagTo(val(e))} aria-label="Move items to bag">
-                                <option value="">(no bag)</option>
-                                {p.data.bags.map((b) => <option value={b.id}>{display(b)}</option>)}
-                            </select>
+                            <PlaceSelect value={itemTo} label="Move items to" none="(no bag or box)" onChange={setItemTo} />
                             <button class="btn primary" onClick={moveItems}>Move items</button>
                         </div>
                     )}
@@ -480,7 +489,7 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
                     number or a name identifies it. Until then it stays flagged, wherever it is moved.
                 </p>
             )}
-            <ItemForm item={item} onChange={setItem} bags={data.bags} />
+            <ItemForm item={item} onChange={setItem} place />
             {photo && <img class="photo" src={photo} alt="" />}
             {batch && <p class="hint">Scanned in {batchTitle(batch)}</p>}
             {item.merged.length > 0 && <p class="hint">{item.merged.length + 1} bags were summed into this record.</p>}

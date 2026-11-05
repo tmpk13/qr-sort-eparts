@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { display, findRescan, guide, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseQrPayload,
-    placeOfBag, placeText, qrPayload, scopeOf, search, sortItems, title, UNIDENTIFIED, unidentifiedKind, type Box,
-    type Data, type Item } from "../src/model.ts";
+    placeFields, placeIdOf, placeOfBag, placeOfItem, placeText, qrPayload, scopeOf, search, sortItems, title,
+    UNIDENTIFIED, unidentifiedKind, type Box, type Data, type Item } from "../src/model.ts";
 
 function box(id: string, shelfId: string | null, position: number | null): Box {
     return { id, name: "", shelfId, position, created: 0 };
@@ -64,6 +64,23 @@ describe("places and search", () => {
         expect(search("left wall", data).map((h) => h.id)).toEqual(["box-1", "box-2", "box-3"]);
     });
 
+    test("an item sits in a bag, or directly in a box, or nowhere", () => {
+        expect(placeText(placeOfItem({ bagId: "bag-1", boxId: null }, data)))
+            .toBe("Bag 1: Resistors in Box 2 in Shelf 1: Left wall #2");
+        expect(placeText(placeOfItem({ bagId: null, boxId: "box-3" }, data))).toBe("Box 3 in Shelf 1: Left wall #3");
+        expect(placeText(placeOfItem({ bagId: null, boxId: null }, data))).toBe("not placed");
+        expect(placeFields("bag-4")).toEqual({ bagId: "bag-4", boxId: null });
+        expect(placeFields("box-2")).toEqual({ bagId: null, boxId: "box-2" });
+        expect(placeFields(null)).toEqual({ bagId: null, boxId: null });
+        expect(placeIdOf({ bagId: null, boxId: "box-2" })).toBe("box-2");
+        expect(placeIdOf({ bagId: "bag-1", boxId: null })).toBe("bag-1");
+        // An item loose in a box is found by the box's name.
+        const loose = normalizeItem({ id: "i3", seq: 3, boxId: "box-4", mpn: "LM358" });
+        const caps = { ...data, boxes: data.boxes.map((b) => (b.id === "box-4" ? { ...b, name: "Op amps" } : b)),
+            items: [...data.items, loose] };
+        expect(search("op amps lm358", caps).map((h) => h.id)).toEqual(["i3"]);
+    });
+
     test("prefix matches on the part number rank first", () => {
         const hits = search("box 2", data);
         expect(hits[0]).toMatchObject({ kind: "box", id: "box-2" });
@@ -100,6 +117,9 @@ describe("records, flags and order", () => {
         expect(scopeOf(item({ id: "a", bagId: "bag-2" }), d)).toBe("box-1");
         expect(scopeOf(item({ id: "a", bagId: "bag-3" }), d)).toBe("bag-3");
         expect(scopeOf(item({ id: "a", batchId: "batch-1" }), d)).toBe("batch-1");
+        // Straight in a box, it shares the box with the bags in it, wherever it was scanned.
+        expect(scopeOf(item({ id: "a", boxId: "box-1" }), d)).toBe("box-1");
+        expect(scopeOf(item({ id: "a", boxId: "box-1", batchId: "batch-1" }), d)).toBe("box-1");
         expect(scopeOf(item({ id: "a" }), d)).toBe("loose");
         expect(scopeOf(item({ id: "a", bagId: "bag-1", flags: [UNIDENTIFIED] }), d)).toBe("box-1");
     });

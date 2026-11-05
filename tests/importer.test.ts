@@ -140,10 +140,11 @@ describe("importing into the store", () => {
         await a.saveItem({ ...blankItem(loose.id), raw: "HELLO", created: 1_700_000_000_456 });
         await a.saveItem({ ...blankItem(null, batch.id), mpn: "SN74LVC1G08DBVR", qty: 10 });
         await a.saveItem({ ...blankItem(bag.id), hasPhoto: true }, new Blob(["photo"]));
+        await a.saveItem({ ...blankItem(null), boxId: box.id, mpn: "NE5532", qty: 5 });
 
         const b = await fresh();
         const r = await importTables(b, [{ name: "export.csv", rows: parseCsv(toCsv(a.data)) }], "file:export.csv");
-        expect(r.tables).toEqual([{ name: "export.csv", added: 3, already: 0, skipped: 1, error: "" }]);
+        expect(r.tables).toEqual([{ name: "export.csv", added: 4, already: 0, skipped: 1, error: "" }]);
         expect(r.made).toEqual({ shelves: 1, boxes: 1, bags: 3 });
 
         expect(b.data.shelves.map(display)).toEqual(["Shelf 1: Left wall"]);
@@ -155,6 +156,8 @@ describe("importing into the store", () => {
             created: 1_700_000_000_123, seq: 1, flags: [] }]);
         expect(b.itemsIn("bag-2")).toMatchObject([{ raw: "HELLO", flags: [UNIDENTIFIED] }]);
         expect(b.itemsIn("bag-3")).toMatchObject([{ mpn: "SN74LVC1G08DBVR", qty: 10, batchId: null }]);
+        // An item outside any bag comes back straight in its box: the export's Bag cell is empty.
+        expect(b.itemsInBox("box-2")).toMatchObject([{ mpn: "NE5532", qty: 5, bagId: null }]);
         // Numbers taken from the rows are not handed out again.
         expect((await b.createBox()).id).toBe("box-3");
         expect((await b.createBag()).id).toBe("bag-4");
@@ -192,7 +195,19 @@ describe("importing into the store", () => {
             ["A4", "", "Semis", "CODE9"]] }], "x");
         expect(r.tables[0]).toMatchObject({ added: 3, already: 1 });
         expect(s.itemsIn(bag.id).map((i) => i.mpn)).toEqual(["A1", "A2"]);
-        expect(s.bagsIn(box.id).map(display)).toEqual(["Bag 1: Logic", "Bag 2: t"]);
+        // The Bag cell is empty and the table has that column: straight into the box.
+        expect(s.itemsInBox(box.id).map((i) => i.mpn)).toEqual(["A3"]);
+        expect(s.bagsIn(box.id).map(display)).toEqual(["Bag 1: Logic"]);
+    });
+
+    test("without a Bag column, rows naming a box go in a bag named after their table, in that box", async () => {
+        const s = await fresh();
+        const r = await importTables(s, [{ name: "t", rows: [["MPN", "Box"], ["A1", "Semis"]] }], "x");
+        expect(r.made).toEqual({ shelves: 0, boxes: 1, bags: 1 });
+        expect(s.bagsIn("box-1").map(display)).toEqual(["Bag 1: t"]);
+        expect(s.itemsInBox("box-1")).toHaveLength(0);
+        expect(tableRows({ name: "t", rows: [["MPN", "Box"], ["A1", "Semis"]] }).rows[0].bag).toBeNull();
+        expect(tableRows({ name: "t", rows: [["MPN", "Bag"], ["A1", ""]] }).rows[0].bag).toBe("");
     });
 });
 

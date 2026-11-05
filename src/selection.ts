@@ -14,7 +14,8 @@ export interface Row {
 
 /**
  * The whole tree as one list, in the order it is shown, so a shift-click can select a run of it.
- * Unidentified items sit where they are, like the rest, marked in their label.
+ * Unidentified items sit where they are, like the rest, marked in their label. A box lists its bags,
+ * then the items sitting in it directly.
  */
 export function editRows(data: Data, order: ItemOrder = "scanned"): Row[] {
     const rows: Row[] = [];
@@ -31,6 +32,7 @@ export function editRows(data: Data, order: ItemOrder = "scanned"): Row[] {
     const addBox = (box: Box, depth: number) => {
         rows.push({ kind: "box", id: box.id, depth, label: `${box.position != null ? `#${box.position} ` : ""}${display(box)}` });
         bagsIn(box.id).forEach((b) => addBag(b, depth + 1));
+        addItems(itemsOf((i) => !i.bagId && i.boxId === box.id), depth + 1);
     };
     const boxesOn = (shelfId: string | null) => data.boxes.filter((b) => b.shelfId === shelfId)
         .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created - b.created);
@@ -41,10 +43,10 @@ export function editRows(data: Data, order: ItemOrder = "scanned"): Row[] {
     rows.push({ kind: "head", id: "loose", depth: 0, label: "Not placed" });
     boxesOn(null).forEach((b) => addBox(b, 1));
     bagsIn(null).forEach((b) => addBag(b, 1));
-    addItems(itemsOf((i) => !i.bagId && !i.batchId), 1);
+    addItems(itemsOf((i) => !i.bagId && !i.boxId && !i.batchId), 1);
     for (const batch of [...data.batches].sort((a, b) => b.created - a.created)) {
         rows.push({ kind: "head", id: batch.id, depth: 0, label: batchTitle(batch) });
-        addItems(itemsOf((i) => i.batchId === batch.id && !i.bagId), 1);
+        addItems(itemsOf((i) => i.batchId === batch.id && !i.bagId && !i.boxId), 1);
     }
     return rows;
 }

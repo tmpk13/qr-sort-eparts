@@ -514,8 +514,9 @@ input:focus, select:focus, textarea:focus {
     color: var(--violet);
 }
 
-/* A box's parts in one list, below its bags. */
-.tree details.box-parts > summary {
+/* A box's parts in one list, below its bags; the items sitting in the box outside any bag. */
+.tree details.box-parts > summary,
+.tree details.box-direct > summary {
     font-weight: 400;
     font-style: italic;
 }
