@@ -35,6 +35,7 @@ describe("ids and labels", () => {
     test("a parts bag's own label: its number and when it was saved, matched to the record", () => {
         const created = Date.UTC(2026, 10, 5, 22, 3, 41);
         expect(labelStamp(created)).toBe("202611052203");
+        expect(labelStamp(Number.NaN)).toBe("000000000000"); // no valid time: a label all the same
         const rec = normalizeItem({ id: "x", seq: 12, created });
         expect(itemPayload(rec)).toBe("qrsort:item:12:202611052203");
         expect(parseItemPayload(" qrsort:item:12:202611052203\n")).toEqual({ seq: 12, stamp: "202611052203" });

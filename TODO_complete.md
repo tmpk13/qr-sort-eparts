@@ -49,3 +49,20 @@
 - Drive import without an "Anyone" deployment: the Apps Script reads the folder on a timer and, when
   a file changed, sends it to a Cloudflare Worker (worker/, KV); qr-sort reads the latest copy with a
   read token. Separate push secret, CORS for any origin, a workerd runtime test.
+- Items straight in a box, outside any bag: filled from Inventory, listed in Browse and Find, moved in edit
+  mode and batches, in the CSV; a row with an empty Bag cell imports straight into its box.
+- Edit mode: shelves are rows too; one thing selected can be renamed, anything selected deleted.
+- A first selection scrolls: edit mode keeps the row and those below it clear of the action bar; Find
+  scrolls to the target and the camera.
+- Export and backup file names carry the local date and time.
+- CSV of one shelf, box or bag (its CSV button), or of an edit-mode selection.
+- A unique label for each parts bag (its number and save time in the QR; what, quantity, date and time
+  printed), read before any other code: Inventory moves its record, Find shows it and guides from it;
+  printed from a record, the Recent list, an edit-mode selection, or for every bag as it is saved.
+- Flag buttons (uncounted, unopened, low, set in Settings) for the next bag or every bag; flags on records
+  and selections.
+- A project on every record: for new scans, in records and selections, searchable, in the CSV and import.
+- Change log per record (Q+1, Q-2, moves, flags, project): History in the record, a changes column in
+  the CSV.
+- Photos rotated and cropped in an editor; a count written sideways read once its photo is turned.
+- Read counts for every bag or an edit-mode selection, the results ticked for saving.

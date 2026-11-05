@@ -322,7 +322,9 @@ export const ITEM_PREFIX = "qrsort:item:";
  * the label still matches after the device's time zone changes; the label's text shows local time.
  */
 export function labelStamp(created: number): string {
-    return new Date(created).toISOString().slice(0, 16).replace(/[-T:]/g, "");
+    const d = new Date(created);
+    // A record with no valid time (a hand-edited backup) still gets a label, one no other record shares.
+    return Number.isNaN(d.getTime()) ? "000000000000" : d.toISOString().slice(0, 16).replace(/[-T:]/g, "");
 }
 
 /**

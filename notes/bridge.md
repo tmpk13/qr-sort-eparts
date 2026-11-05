@@ -2,8 +2,9 @@
 
 ## Printing bridge
 
-- **Printing through tprint, not WebHID**: the printer protocol already lives in
-  `~/thermal-printer/tprint.py` (USB HID and Bluetooth RFCOMM, LZMA blocks). A Python bridge
+- **Printing through tprint, not WebHID**: the printer protocol already lives in `tprint.py` of
+  [thermal-printer-py](https://github.com/tmpk13/thermal-printer-py) (USB HID and Bluetooth RFCOMM,
+  LZMA blocks). A Python bridge
   imports that file and exposes `/api/printer` and `/api/print`; the browser renders the whole
   label itself at 8 dots per mm so the preview is the print. The bridge fits the PNG onto whatever
   label is loaded (shrink only, centered) and clamps the width to the 48 mm head like tprint does.
