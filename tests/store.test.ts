@@ -228,6 +228,44 @@ describe("one record per bag", () => {
     });
 });
 
+describe("deleting and renaming many things", () => {
+    test("items go, bags go with their items, boxes and shelves leave theirs unplaced and renumbered", async () => {
+        const s = await fresh();
+        const sh = await s.createShelf("A");
+        const [b1, b2, b3] = [await s.createBox("", sh.id), await s.createBox("", sh.id), await s.createBox("", sh.id)];
+        const bag1 = await s.createBag("", b1.id);
+        const bag2 = await s.createBag("", b2.id);
+        const one = (await s.saveItem(part(bag1.id, { mpn: "A" }), new Blob(["jpeg"]))).item;
+        await s.saveItem(part(bag1.id, { mpn: "B" }));
+        await s.saveItem(part(bag2.id, { mpn: "C" }));
+        const loose = (await s.saveItem({ ...part(null, { mpn: "D" }), boxId: b2.id })).item;
+        await s.deleteMany({ items: [one.id], bags: [bag1.id], boxes: [b2.id] });
+        expect(await s.db.getPhoto(one.id)).toBeUndefined();
+        expect(s.data.items.map((i) => i.mpn).sort()).toEqual(["C", "D"]);
+        expect(s.bag(bag2.id)?.boxId).toBeNull();
+        expect(s.item(loose.id)).toMatchObject({ boxId: null, bagId: null });
+        expect(s.boxesOn(sh.id).map((b) => `${b.id}@${b.position}`)).toEqual([`${b1.id}@1`, `${b3.id}@2`]);
+        await s.deleteMany({ shelves: [sh.id] });
+        expect(s.data.shelves).toHaveLength(0);
+        expect(s.boxesOn(null).map((b) => b.id).sort()).toEqual([b1.id, b3.id]);
+    });
+
+    test("shelves, boxes, bags and items take a new name; a name identifies an unidentified item", async () => {
+        const s = await fresh();
+        const sh = await s.createShelf("A");
+        const box = await s.createBox("B", sh.id);
+        const bag = await s.createBag("C", box.id);
+        const u = (await s.saveItem({ ...blankItem(bag.id), source: "unknown", raw: "junk" })).item;
+        await s.rename(sh.id, "Wall");
+        await s.rename(box.id, "Caps");
+        await s.rename(bag.id, "");
+        await s.rename(u.id, "Mystery caps");
+        expect([s.shelf(sh.id)?.name, s.box(box.id)?.name, s.bag(bag.id)?.name]).toEqual(["Wall", "Caps", ""]);
+        expect(s.box(box.id)).toMatchObject({ shelfId: sh.id, position: 1 });
+        expect(s.item(u.id)).toMatchObject({ name: "Mystery caps", flags: [], bagId: bag.id });
+    });
+});
+
 describe("items directly in a box", () => {
     test("they sit in the box, move between bags and boxes, count once per box, and stay when it goes", async () => {
         const s = await fresh();

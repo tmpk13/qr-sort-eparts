@@ -1,5 +1,5 @@
 // Find: search for an item, bag or box, then follow the camera's directions along the shelf.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ledSteady } from "../led.ts";
 import { display, guide, itemName, itemTag, kindOf, parseQrPayload, placeOfBag, placeOfItem, placeText, search,
     sortItems, title, type Bag, type Box, type Data, type Hit, type Item, type LabelKind } from "../model.ts";
@@ -118,6 +118,17 @@ export function FindView() {
     const hits = useMemo(() => search(q, data), [q, data]);
     const target = resolve(hit, data);
     targetRef.current = target;
+    const hadHit = useRef(false);
+    // The first pick: the target and the camera come below the results, off screen on a phone.
+    useLayoutEffect(() => {
+        if (hit && !hadHit.current) {
+            const camera = document.querySelector(".find-camera");
+            if (camera && camera.getBoundingClientRect().bottom > window.innerHeight) {
+                document.querySelector(".panel.target")?.scrollIntoView({ block: "start" });
+            }
+        }
+        hadHit.current = !!hit;
+    }, [hit?.id]);
     const g = guidance(seen, target);
     useEffect(() => {
         ledSteady(!cameraOn ? "off" : g?.cls === "here" ? "ok" : g?.cls === "wrong" ? "err" : "idle");
@@ -192,7 +203,7 @@ export function FindView() {
                 </div>
             )}
 
-            <div class="panel stack">
+            <div class="panel stack find-camera">
                 <CameraPanel active={cameraOn} onToggle={() => setCameraOn((on) => !on)} formats={FORMATS_LABELS}
                     onFrame={onFrame} highlight={(d) => (parseQrPayload(d.text)?.id === target?.box?.id
                         || parseQrPayload(d.text)?.id === target?.bag?.id ? "#859900" : "#268bd2")}

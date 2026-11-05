@@ -685,7 +685,8 @@ input:focus, select:focus, textarea:focus {
     user-select: none;
 }
 
-.edit-list > li.head {
+.edit-list > li.head,
+.edit-list > li.shelf {
     color: var(--fg-strong);
     font-weight: 700;
     padding-top: 0.9em;
@@ -709,7 +710,13 @@ input:focus, select:focus, textarea:focus {
     z-index: 5;
 }
 
-.selection-bar select {
+.selection-bar select,
+.selection-bar .grow-input {
     flex: 1;
     width: auto;
+}
+
+/* Find: picking a result scrolls the target into view below the sticky tabs. */
+.target {
+    scroll-margin-top: 4rem;
 }

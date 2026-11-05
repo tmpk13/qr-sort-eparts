@@ -26,14 +26,15 @@
   the writing; with "Read marker count" on, each saved bag's count is read from its photo.
 - **Read text**: with no code in view for a while, the label's printed text is read; reads below the
   confidence set in Settings are not used.
-- **Find**: search by part number, name, type, bag or box. Pick a result, point the camera at the
-  shelf: an arrow says how many boxes left or right, a check mark means this box (or this bag).
+- **Find**: search by part number, name, type, bag or box. Pick a result (the page scrolls down to it
+  and the camera), point the camera at the shelf: an arrow says how many boxes left or right, a check mark means this box (or this bag).
   Without a target, pointing at a label lists what is in it.
 - **Browse**: shelves, boxes (numbered left to right) and bags as a tree; edit names and places,
   print labels, open items. A box lists its bags, then the items in it outside any bag. Items sort as
   scanned or by type then value, in each bag and in a box's "All parts" list. "Not placed" collects
-  anything without a home. Edit mode selects with click and shift-click and moves items to a bag or
-  straight into a box, bags to a box, boxes to a shelf. Export CSV.
+  anything without a home. Edit mode selects with click and shift-click (shelves too) and moves items
+  to a bag or straight into a box, bags to a box, boxes to a shelf; one thing selected can be renamed,
+  and anything selected deleted. Export CSV.
 - **Import**: in Settings, every CSV file and Google Sheet in a Drive folder (through the Drive
   script and Worker below), or one CSV file. Columns are matched by heading: qr-sort's own CSV and distributor
   order exports; other columns go in the notes. Rows go in the bag, box and shelf they name

@@ -2,7 +2,7 @@
 import { batchTitle, display, isUnidentified, itemName, itemTag, sortItems, type Bag, type Box, type Data, type Item,
     type ItemOrder } from "./model.ts";
 
-export type RowKind = "head" | "box" | "bag" | "item";
+export type RowKind = "head" | "shelf" | "box" | "bag" | "item";
 
 export interface Row {
     kind: RowKind;
@@ -37,7 +37,7 @@ export function editRows(data: Data, order: ItemOrder = "scanned"): Row[] {
     const boxesOn = (shelfId: string | null) => data.boxes.filter((b) => b.shelfId === shelfId)
         .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.created - b.created);
     for (const shelf of data.shelves) {
-        rows.push({ kind: "head", id: shelf.id, depth: 0, label: display(shelf) });
+        rows.push({ kind: "shelf", id: shelf.id, depth: 0, label: display(shelf) });
         boxesOn(shelf.id).forEach((b) => addBox(b, 1));
     }
     rows.push({ kind: "head", id: "loose", depth: 0, label: "Not placed" });

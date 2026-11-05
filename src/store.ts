@@ -3,7 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Db, type Backup } from "./db.ts";
 import { findPlace, placeRef, type ImportRow, type Made, type PlaceRef } from "./importer.ts";
-import { emptyData, findRescan, hasIdentity, isUnidentified, makeId, normalizeItem, placeFields, randomCode,
+import { emptyData, findRescan, hasIdentity, isUnidentified, kindOf, makeId, normalizeItem, placeFields, randomCode,
     UNIDENTIFIED, unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type Shelf, type Unidentified }
     from "./model.ts";
 
@@ -329,6 +329,52 @@ export class Store {
     deleteShelf(id: string): Promise<void> {
         return this.run(async () => {
             await this.db.deleteShelf(id);
+            await this.refresh();
+        });
+    }
+
+    /**
+     * Deletes items, then bags with the items in them, then boxes and shelves, whose bags, items and
+     * boxes stay, unplaced; boxes left on a shelf are renumbered.
+     */
+    deleteMany(what: { items?: string[]; bags?: string[]; boxes?: string[]; shelves?: string[] }): Promise<void> {
+        return this.run(async () => {
+            for (const id of what.items ?? []) {
+                await this.db.deleteItem(id);
+            }
+            for (const id of what.bags ?? []) {
+                await this.db.deleteBag(id);
+            }
+            for (const id of what.boxes ?? []) {
+                if (this.box(id)?.shelfId) {
+                    await this.placeBox(id, null, null);
+                }
+                await this.db.deleteBox(id);
+            }
+            for (const id of what.shelves ?? []) {
+                await this.db.deleteShelf(id);
+            }
+            await this.refresh();
+        });
+    }
+
+    /** Names a shelf, box or bag ("bag-3"), or an item by its key; a name identifies an unidentified item. */
+    rename(id: string, name: string): Promise<void> {
+        return this.run(async () => {
+            const kind = kindOf(id);
+            const shelf = kind === "shelf" ? this.shelf(id) : undefined;
+            const box = kind === "box" ? this.box(id) : undefined;
+            const bag = kind === "bag" ? this.bag(id) : undefined;
+            const item = kind ? undefined : this.item(id);
+            if (shelf) {
+                await this.db.putShelf({ ...shelf, name });
+            } else if (box) {
+                await this.db.putBoxes([{ ...box, name }]);
+            } else if (bag) {
+                await this.db.putBag({ ...bag, name });
+            } else if (item) {
+                await this.put({ ...item, name });
+            }
             await this.refresh();
         });
     }

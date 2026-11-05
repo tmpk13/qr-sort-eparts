@@ -222,6 +222,70 @@ describe.skipIf(!enabled)("app in a browser", () => {
         expect(errors).toEqual([]);
     }, 60000);
 
+    test("edit mode renames and deletes; first selections scroll clear of the bar, and to the target in Find", async () => {
+        const errors: string[] = [];
+        const { browser, page } = await launch(await clip("qrsort:box:1", "QRCode"), errors);
+        try {
+            await loadSample(page, site.url);
+            await page.setViewportSize({ width: 420, height: 640 });
+
+            // Find on a phone: the target and the camera sit below the results, so the first pick scrolls to them.
+            await page.getByRole("button", { name: "Find" }).click();
+            await page.getByPlaceholder(/Part number/).fill("r");
+            await page.locator(".list li.clickable").first().click();
+            await page.locator(".panel.target").waitFor();
+            await page.waitForFunction(() => window.scrollY > 0);
+            const target = (await page.locator(".panel.target").boundingBox())!;
+            expect(target.y).toBeGreaterThanOrEqual(0);
+            expect(target.y + target.height).toBeLessThanOrEqual(640);
+
+            await page.getByRole("button", { name: "Browse", exact: true }).click();
+            await page.getByRole("button", { name: "Edit mode" }).click();
+            const list = page.locator(".edit-list");
+            await list.locator("li").first().waitFor();
+            await page.evaluate(() => window.scrollTo(0, 0));
+            // The lowest row fully in view: once selected, it and the rows below it clear the bar.
+            const low = await list.locator("li[data-row]").evaluateAll((rows) => {
+                const fits = rows.filter((r) => r.getBoundingClientRect().bottom < window.innerHeight);
+                return (fits.at(-1) as HTMLElement).dataset.row!;
+            });
+            const lowRow = list.locator(`li[data-row="${low}"]`);
+            await lowRow.click();
+            const bar = page.locator(".selection-bar");
+            await bar.waitFor();
+            const clear = await lowRow.evaluate((row) => row.getBoundingClientRect().bottom
+                <= document.querySelector(".selection-bar")!.getBoundingClientRect().top);
+            expect(clear).toBe(true);
+            await shot(page, "edit-first-selection");
+            await bar.getByRole("button", { name: "Select none" }).click();
+
+            // A shelf is a row of its own: renamed here. So is an item.
+            await list.locator("li.shelf").first().click();
+            await bar.getByLabel("New name").fill("Main wall");
+            await bar.getByRole("button", { name: "Rename" }).click();
+            await list.locator("li.shelf").filter({ hasText: "Shelf 1: Main wall" }).waitFor();
+            await list.locator("li.shelf").first().click();
+            await list.locator("li.item").filter({ hasText: "I-2 " }).click();
+            expect(await bar.getByLabel("New name").inputValue()).toBe("");
+            await bar.getByLabel("New name").fill("Spare 1k");
+            await bar.getByLabel("New name").press("Enter");
+            await list.locator("li.item").filter({ hasText: "I-2 1k Spare 1k" }).waitFor();
+            await bar.getByRole("button", { name: "Select none" }).click();
+
+            // An empty bag and an empty box, deleted together.
+            await list.locator("li.bag").filter({ hasText: "Bag 2: Ceramic caps" }).click();
+            await list.locator("li.box").filter({ hasText: "Box 3: Connectors" }).click();
+            await bar.getByRole("button", { name: "Delete selected" }).click();
+            await page.getByText("Deleted 1 bags, 1 boxes").waitFor();
+            expect(await list.textContent()).not.toContain("Ceramic caps");
+            expect(await list.textContent()).not.toContain("Connectors");
+            expect(await list.locator("li.item").count()).toBe(3);
+        } finally {
+            await browser.close();
+        }
+        expect(errors).toEqual([]);
+    }, 60000);
+
     test("1D barcodes into a batch, the batch into a bag, then cleared", async () => {
         const errors: string[] = [];
         const { browser, page } = await launch(await clip("1PGRM188R71H104KA93D", "Code128", 2), errors);

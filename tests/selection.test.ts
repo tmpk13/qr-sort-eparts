@@ -25,7 +25,7 @@ describe("edit mode rows", () => {
     test("the tree in display order, with headings for each place; unidentified items sit where they are", () => {
         // A box lists its bags, then the items in it outside any bag (filed from a batch or not).
         expect(editRows(data).map((r) => `${r.kind}:${r.id}`)).toEqual([
-            "head:shelf-1", "box:box-1", "bag:bag-1", "item:a", "item:b", "item:g", "item:h", "item:i", "item:j",
+            "shelf:shelf-1", "box:box-1", "bag:bag-1", "item:a", "item:b", "item:g", "item:h", "item:i", "item:j",
             "head:loose", "bag:bag-2", "item:c", "item:d", "item:f",
             "head:batch-1", "item:e",
         ]);
@@ -55,5 +55,9 @@ describe("edit mode rows", () => {
         // Shift-click upward works the same way, and selects bags when a bag was clicked.
         expect([...selectRows(rows, new Set(), "item-none", row("bag-2"), true)]).toEqual(["bag-2"]);
         expect([...selectRows(rows, new Set(), "e", row("bag-1"), true)].sort()).toEqual(["bag-1", "bag-2"]);
+        // Shelves are rows of their own; the headings for loose things and batches are not.
+        expect(row("shelf-1").kind).toBe("shelf");
+        expect([...selectRows(rows, new Set(), null, row("shelf-1"), false)]).toEqual(["shelf-1"]);
+        expect(rows.filter((r) => r.kind === "head").map((r) => r.id)).toEqual(["loose", "batch-1"]);
     });
 });

@@ -1,6 +1,6 @@
 // Browse: the shelf, box and bag tree with editing, placement, labels and item details; an edit
 // mode to select many things at once and move them; batches, unidentified codes and photos.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toCsv } from "../csv.ts";
 import { readMarkerCount } from "../marker.ts";
 import { batchTitle, display, isUnidentified, itemName, itemTag, placeOfItem, printable, sortItems, title,
@@ -269,18 +269,72 @@ function LooseItems(p: { items: Item[]; a: Actions; open: boolean }) {
 }
 
 // ---- edit mode ----
+/** The name a selected row's thing has now. */
+function nameOf(row: Row): string {
+    const thing = row.kind === "item" ? row.item : row.kind === "shelf" ? store.shelf(row.id)
+        : row.kind === "box" ? store.box(row.id) : store.bag(row.id);
+    return thing?.name ?? "";
+}
+
+/**
+ * The first selection brings up the action bar, which sits over the bottom of the list: scrolls the
+ * selected row and a few rows below it clear of the bar, so a run below it can be shift-clicked.
+ */
+function clearOfBar(rowId: string, bar: HTMLElement | null): void {
+    const row = [...document.querySelectorAll<HTMLElement>(".edit-list li[data-row]")].find((r) => r.dataset.row === rowId);
+    if (!row || !bar) {
+        return;
+    }
+    const r = row.getBoundingClientRect();
+    const hidden = r.bottom + 3 * r.height - bar.getBoundingClientRect().top;
+    if (hidden > 0) {
+        window.scrollBy(0, hidden);
+    }
+}
+
+/** A new name for the one thing selected; keyed by it, so the field starts with its name before any typing. */
+function RenameRow(p: { row: Row }) {
+    const [name, setName] = useState(() => nameOf(p.row));
+    const rename = async () => {
+        await store.rename(p.row.id, name.trim());
+        toast(`Renamed ${p.row.item ? itemTag(p.row.item) : title(p.row.id)}`, "ok");
+    };
+    return (
+        <div class="row">
+            <span>{p.row.item ? `${itemTag(p.row.item)} name` : `${title(p.row.id)} name`}</span>
+            <input class="grow-input" value={name} aria-label="New name"
+                placeholder={p.row.item ? "Name / description" : "What goes here"}
+                onInput={(e) => setName(val(e))} onKeyDown={(e) => e.key === "Enter" && void rename()} />
+            <button class="btn" onClick={rename}>Rename</button>
+        </div>
+    );
+}
+
 function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => void }) {
     const rows = editRows(p.data, p.order);
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const anchor = useRef<string | null>(null);
+    const bar = useRef<HTMLDivElement>(null);
+    const before = useRef(0);
     const [itemTo, setItemTo] = useState<string | null>(null);
     const [boxTo, setBoxTo] = useState("");
     const [shelfTo, setShelfTo] = useState("");
-    const present = new Set(rows.map((r) => r.id));
-    const picked = (kind: RowKind) => rows.filter((r) => r.kind === kind && selected.has(r.id) && present.has(r.id)).map((r) => r.id);
+    // Only rows still in the tree count: a deleted or moved-away thing drops out of the selection.
+    const chosen = rows.filter((r) => r.kind !== "head" && selected.has(r.id));
+    const picked = (kind: RowKind) => chosen.filter((r) => r.kind === kind).map((r) => r.id);
     const items = picked("item");
     const bags = picked("bag");
     const boxes = picked("box");
+    const shelves = picked("shelf");
+    const only = chosen.length === 1 ? chosen[0] : null;
+
+    // Before the bar is painted, so the list does not jump after it shows.
+    useLayoutEffect(() => {
+        if (!before.current && chosen.length && anchor.current) {
+            clearOfBar(anchor.current, bar.current);
+        }
+        before.current = chosen.length;
+    }, [chosen.length]);
 
     const click = (row: Row, e: MouseEvent) => {
         if (row.kind === "head") {
@@ -307,17 +361,32 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
         await store.moveBoxes(boxes, shelfTo || null);
         done(`Moved ${boxes.length} boxes to ${display(store.shelf(shelfTo)) || "no shelf"}`);
     };
+    const remove = async () => {
+        // Items in a selected bag go with it; what is in a box or on a shelf stays, unplaced.
+        const inBags = p.data.items.filter((i) => i.bagId && bags.includes(i.bagId) && !items.includes(i.id)).length;
+        const what = [items.length ? `${items.length} items` : "",
+            bags.length ? `${bags.length} bags${inBags ? ` with the ${inBags} items in them` : ""}` : "",
+            boxes.length ? `${boxes.length} boxes` : "", shelves.length ? `${shelves.length} shelves` : ""]
+            .filter(Boolean).join(", ");
+        const kept = [boxes.length ? "the bags and items in the boxes" : "", shelves.length ? "the boxes on the shelves" : ""]
+            .filter(Boolean).join(" and ");
+        if (confirm(`Delete ${what}?${kept ? ` ${kept[0].toUpperCase()}${kept.slice(1)} stay, unplaced.` : ""}`)) {
+            await store.deleteMany({ items, bags, boxes, shelves });
+            done(`Deleted ${what}`);
+        }
+    };
 
     return (
         <div class="stack">
             <p class="hint">Click to select, shift-click to select a run of the same kind. Items move to a bag or
-                straight into a box, bags (with their items) to a box, boxes to the end of a shelf. Unidentified
-                items stay flagged wherever they go, until they get a part number or a name.</p>
+                straight into a box, bags (with their items) to a box, boxes to the end of a shelf. One thing selected
+                can be renamed; anything selected can be deleted. Unidentified items stay flagged wherever they go,
+                until they get a part number or a name.</p>
             <ul class="panel list edit-list">
                 {rows.map((row) => row.kind === "head" ? (
                     <li key={`h-${row.id}`} class="head">{row.label}</li>
                 ) : (
-                    <li key={row.id} class={`clickable ${row.kind}${selected.has(row.id) ? " selected" : ""}${
+                    <li key={row.id} data-row={row.id} class={`clickable ${row.kind}${selected.has(row.id) ? " selected" : ""}${
                         row.item ? ` ${waitingClass(row.item)}` : ""}`}
                         style={`padding-left: ${row.depth * 1.25 + 0.5}rem`} onClick={(e) => click(row, e)}>
                         <input type="checkbox" checked={selected.has(row.id)} tabIndex={-1} aria-label={`Select ${row.label}`} />
@@ -328,8 +397,8 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
                     </li>
                 ))}
             </ul>
-            {(items.length > 0 || bags.length > 0 || boxes.length > 0) && (
-                <div class="panel stack selection-bar">
+            {chosen.length > 0 && (
+                <div ref={bar} class="panel stack selection-bar">
                     {items.length > 0 && (
                         <div class="row">
                             <span>{items.length} items to</span>
@@ -357,7 +426,9 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
                             <button class="btn primary" onClick={moveBoxes}>Move boxes</button>
                         </div>
                     )}
+                    {only && <RenameRow key={only.id} row={only} />}
                     <div class="row">
+                        <button class="btn danger" onClick={remove}>Delete selected</button>
                         <button class="btn" onClick={() => setSelected(new Set())}>Select none</button>
                     </div>
                 </div>
