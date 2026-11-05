@@ -63,6 +63,15 @@ stateDiagram-v2
   not on a rescan ("already counted") and not on a draft that is discarded. The armed flags and the
   project for new bags live in settings, so they survive a reload like batch mode does.
 
+## Change log
+
+- **The stored log wins**: `put()` builds a record's `changes` from the stored record plus the
+  difference to the new version, and ignores the log on the copy being saved. A form held open while
+  a count was read or the record moved would otherwise wipe those entries when saved. Logged: count,
+  bag quantity, place (bag or box), flags other than unidentified, project; identity fields (part
+  numbers, name) are corrections and are not. New records and rescans log nothing. Backups keep the
+  log; a CSV import ignores the changes column, as the text form does not parse back reliably.
+
 ## Values and sorting
 
 - **Values**: none of the bag codes carry the component value, so it is read from the part number

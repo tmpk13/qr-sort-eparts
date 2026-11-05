@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fileStamp, toCsv } from "../csv.ts";
 import { readMarkerCount } from "../marker.ts";
-import { batchTitle, display, isUnidentified, itemName, itemTag, itemsUnder, kindOf, placeOfItem, printable, sortItems,
-    title, UNIDENTIFIED, unidentifiedKind, withFlag, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
+import { batchTitle, changeText, display, formatWhen, isUnidentified, itemName, itemTag, itemsUnder, kindOf,
+    placeOfItem, printable, sortItems, title, UNIDENTIFIED, unidentifiedKind, withFlag, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
     from "../model.ts";
 import { takeFocus } from "../nav.ts";
 import { editRows, selectRows, type Row, type RowKind } from "../selection.ts";
@@ -563,6 +563,24 @@ function slotsFor(shelfId: string, boxId: string): number {
     return shelfId ? store.boxesOn(shelfId).filter((b) => b.id !== boxId).length + 1 : 1;
 }
 
+/** What changed in a record, newest first, down to when it was added. */
+function History(p: { item: Item }) {
+    return (
+        <details class="history">
+            <summary>History <span class="muted">{p.item.changes.length} changes</span></summary>
+            <ul class="list">
+                {[...p.item.changes].reverse().map((c, i) => (
+                    <li key={i}><span class="mono small">{formatWhen(c.at)}</span><span>{changeText(c)}</span></li>
+                ))}
+                <li>
+                    <span class="mono small">{formatWhen(p.item.created)}</span>
+                    <span>added{p.item.qty != null ? `, bag of ${p.item.qty}` : ""}</span>
+                </li>
+            </ul>
+        </details>
+    );
+}
+
 function ItemDialog(p: { id: string; onClose: () => void }) {
     const data = useData();
     const [s] = useSettings();
@@ -620,6 +638,7 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
             {batch && <p class="hint">Scanned in {batchTitle(batch)}</p>}
             {item.merged.length > 0 && <p class="hint">{item.merged.length + 1} bags were summed into this record.</p>}
             {item.raw && <p class="hint mono" style="word-break:break-all">{item.source}: {printable(item.raw)}</p>}
+            {stored && <History item={stored} />}
             <div class="row">
                 <button class="btn primary" onClick={save}>Save</button>
                 <button class="btn" onClick={p.onClose}>Cancel</button>

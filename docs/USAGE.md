@@ -18,6 +18,8 @@
   clicked once goes on the next bag saved, twice on every bag, a third time on none; the project field
   there goes on every bag saved. A record's own form and an edit-mode selection set them too. Both are
   searchable and in the CSV.
+- **History**: a record logs changes to its count (`Q+1`, `Q-2`), bag quantity, place, flags and
+  project, with the time; its form lists them under History and the CSV has them in a changes column.
 - **One record per bag**: every bag scanned is a record of its own, even for a part already in the
   box; the same label scanned twice in a box is counted once. Items show a short id (`I-12`) and
   their value (`10k`, `100nF`), read from common resistor and capacitor part numbers and editable.

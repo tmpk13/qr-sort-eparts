@@ -21,7 +21,9 @@ describe("CSV export", () => {
             bags: [{ id: "bag-1", name: "Caps", boxId: "box-1", created: 0 }, { id: "bag-2", name: "", boxId: "box-2", created: 0 }],
             items: [
                 normalizeItem({ id: "a", seq: 1, bagId: "bag-1", mpn: "GRM1", qty: 100, count: 60, source: "mouser",
-                    raw: "[)>\x1e06\x1d1PGRM1", created: Date.UTC(2026, 9, 23) }),
+                    raw: "[)>\x1e06\x1d1PGRM1", created: Date.UTC(2026, 9, 23),
+                    changes: [{ at: new Date(2026, 9, 24, 9, 5).getTime(), field: "count", from: 100, to: 60 },
+                        { at: new Date(2026, 9, 25, 16, 40).getTime(), field: "flag", from: null, to: "low" }] }),
                 normalizeItem({ id: "b", seq: 2, bagId: "bag-2", mpn: "SN74", qty: 10, notes: "a, b", source: "digikey",
                     flags: ["unopened", "low"], project: "Synth" }),
                 normalizeItem({ id: "c", seq: 3, batchId: "batch-1", vendorPn: "C1", source: "lcsc" }),
@@ -41,7 +43,8 @@ describe("CSV export", () => {
         // Straight in a box: after that box's bags, with no bag named.
         expect(lines[3]).toStartWith("I-6,,,,LM358,,,,,,,manual,,,,Box 2: Front,Shelf 1: Wall,1,,");
         expect(lines[4]).toStartWith("I-1,,,,GRM1,,100,60,,,,mouser,,,Bag 1: Caps,Box 1,Shelf 1: Wall,2,,,[)> 06 1PGRM1,");
-        expect(lines[4]).toEndWith(",2026-10-23T00:00:00.000Z");
+        expect(lines[4]).toEndWith(",2026-10-23T00:00:00.000Z,2026-10-24 09:05 Q-40; 2026-10-25 16:40 +low");
+        expect(lines[1]).toEndWith(",");
         expect(lines[5]).toContain("Batch 1 K7Q2");
         expect(lines[6]).toStartWith("I-5,,,,,,,,,,,unknown,unidentified,,,,,,,,hello,");
 

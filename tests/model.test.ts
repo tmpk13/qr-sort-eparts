@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { display, findRescan, forScan, guide, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseFlags,
+import { changesBetween, changeText, display, findRescan, formatWhen, forScan, guide, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseFlags,
     parseQrPayload, projectsOf, withFlag,
     itemsUnder, placeFields, placeIdOf, placeOfBag, placeOfItem, placeText, qrPayload, scopeOf, search, sortItems, title,
     UNIDENTIFIED, unidentifiedKind, type Box, type Data, type Item } from "../src/model.ts";
@@ -192,6 +192,24 @@ describe("records, flags and order", () => {
             flags: ["unopened"] })] };
         expect(search("synth", tagged).map((h) => h.id)).toEqual(["p"]);
         expect(search("unopened", tagged).map((h) => h.id)).toEqual(["p"]);
+    });
+
+    test("changes between two versions of a record, as the history writes them", () => {
+        const before = item({ id: "a", qty: 100, count: 40, bagId: "bag-1", flags: [UNIDENTIFIED, "low"], project: "A" });
+        const after = { ...before, count: 38, bagId: null, boxId: "box-2", flags: ["unopened"], project: " B " };
+        const changes = changesBetween(before, after, 5);
+        expect(changes.map(changeText)).toEqual(["Q-2", "to Box 2", "+unopened", "-low", "project B"]);
+        expect(changes.every((c) => c.at === 5)).toBe(true);
+        expect(changesBetween(before, { ...before, name: "renamed", notes: "x" }, 5)).toEqual([]);
+        const text = (field: "count" | "qty" | "place" | "project", from: string | number | null, to: string | number | null) =>
+            changeText({ at: 0, field, from, to });
+        expect(text("count", 5, 6)).toBe("Q+1");
+        expect(text("count", null, 40)).toBe("Q=40");
+        expect(text("count", 40, null)).toBe("Q cleared");
+        expect(text("qty", 100, 50)).toBe("bag qty 100 -> 50");
+        expect(text("place", "bag-3", null)).toBe("out of Bag 3");
+        expect(text("project", "A", "")).toBe("no project");
+        expect(formatWhen(new Date(2026, 10, 5, 14, 3).getTime())).toBe("2026-11-05 14:03");
     });
 
     test("ids, names and search", () => {

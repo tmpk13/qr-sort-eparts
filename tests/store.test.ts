@@ -279,6 +279,31 @@ describe("changing many items", () => {
     });
 });
 
+describe("change log", () => {
+    test("saves, moves and bulk changes are logged; a stale copy does not wipe what was logged since", async () => {
+        const s = await fresh();
+        const bag = await s.createBag();
+        const box = await s.createBox();
+        const a = (await s.saveItem(part(bag.id, { mpn: "A", qty: 100 }))).item;
+        expect(a.changes).toEqual([]);
+        const open = s.item(a.id)!; // a copy held by an open form
+        await s.saveItem({ ...s.item(a.id)!, count: 97 });
+        await s.moveItems([a.id], box.id);
+        await s.updateItems([a.id], (i) => ({ ...i, flags: ["unopened"], project: "Synth" }));
+        const texts = () => s.item(a.id)!.changes.map((c) => `${c.field}:${c.from}>${c.to}`);
+        expect(texts()).toEqual(["count:100>97", `place:${bag.id}>${box.id}`, "flag:null>unopened", "project:>Synth"]);
+        // The form still has count 100 and the bag: saving it logs going back, keeping the rest.
+        await s.saveItem({ ...open, notes: "checked" });
+        expect(texts()).toEqual(["count:100>97", `place:${bag.id}>${box.id}`, "flag:null>unopened", "project:>Synth",
+            "count:97>100", `place:${box.id}>${bag.id}`, "flag:unopened>null", "project:Synth>"]);
+        // A rescan saves nothing, so it logs nothing.
+        await s.saveItem(part(bag.id, { mpn: "B", raw: "R" }));
+        const again = await s.saveItem(part(bag.id, { mpn: "B", raw: "R" }));
+        expect(again.rescan).toBe(true);
+        expect(s.item(again.item.id)!.changes).toEqual([]);
+    });
+});
+
 describe("items directly in a box", () => {
     test("they sit in the box, move between bags and boxes, count once per box, and stay when it goes", async () => {
         const s = await fresh();

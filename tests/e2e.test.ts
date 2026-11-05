@@ -334,13 +334,21 @@ describe.skipIf(!enabled)("app in a browser", () => {
             const modal = page.locator(".modal");
             expect(await modal.getByLabel("Project").inputValue()).toBe("Lab");
             expect(await modal.getByRole("button", { name: "low" }).getAttribute("aria-pressed")).toBe("true");
-            // A flag taken off in the record itself.
+            // A flag taken off in the record itself, and two parts used: the history has it all.
             await modal.getByRole("button", { name: "low" }).click();
+            await modal.getByLabel("Current count").fill("98");
             await modal.getByRole("button", { name: "Save" }).click();
+            await list.locator("li.item").filter({ hasText: "I-1 " }).getByRole("button", { name: "Open" }).click();
+            await modal.locator("details.history summary").click();
+            expect(await modal.locator("details.history li span:last-child").allTextContents())
+                .toEqual(["-low", "Q-2", "project Lab", "+low", "added, bag of 100"]);
+            await shot(page, "history");
+            await modal.getByRole("button", { name: "Close" }).click();
             await page.getByRole("button", { name: "Find" }).click();
             await page.getByPlaceholder(/Part number/).fill("lab");
-            expect(await page.locator(".list li.clickable .title").allTextContents()).toEqual(["I-1 10k RC0805FR-0710KL",
-                "I-2 1k RC0805FR-071KL"]);
+            // Equal scores come in storage order, so compared sorted.
+            expect((await page.locator(".list li.clickable .title").allTextContents()).sort())
+                .toEqual(["I-1 10k RC0805FR-0710KL", "I-2 1k RC0805FR-071KL"]);
             await page.getByPlaceholder(/Part number/).fill("low");
             expect(await page.locator(".list li.clickable .title").allTextContents()).toEqual(["I-2 1k RC0805FR-071KL"]);
         } finally {

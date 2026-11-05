@@ -3,9 +3,10 @@
 import { useEffect, useState } from "preact/hooks";
 import { Db, type Backup } from "./db.ts";
 import { findPlace, placeRef, type ImportRow, type Made, type PlaceRef } from "./importer.ts";
-import { emptyData, findRescan, hasIdentity, isUnidentified, kindOf, makeId, normalizeItem, placeFields, randomCode,
-    UNIDENTIFIED, unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type Shelf, type Unidentified }
-    from "./model.ts";
+import { changesBetween, emptyData, findRescan, hasIdentity, isUnidentified, kindOf, makeId, normalizeItem, placeFields,
+    randomCode,
+    UNIDENTIFIED, unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type Shelf,
+    type Unidentified } from "./model.ts";
 
 type Listener = (d: Data) => void;
 
@@ -225,7 +226,14 @@ export class Store {
         if (next.bagId) {
             next.boxId = null; // a bag's box is where the bag is
         }
-        const stored = { ...next, hasPhoto: next.hasPhoto || !!photo, updated: Date.now() };
+        const now = Date.now();
+        const before = this.item(next.id);
+        if (before) {
+            // The log is the stored one plus what this save changes; a copy the caller held is not trusted
+            // with it, as it may predate changes saved since (a count read meanwhile, say).
+            next.changes = [...before.changes, ...changesBetween(before, next, now)];
+        }
+        const stored = { ...next, hasPhoto: next.hasPhoto || !!photo, updated: now };
         await this.db.putItem(stored, photo);
         return { item: stored, rescan: false };
     }
@@ -505,5 +513,5 @@ export function blankItem(bagId: string | null, batchId: string | null = null): 
     const now = Date.now();
     return { id: crypto.randomUUID(), seq: 0, bagId, boxId: null, batchId, type: "", value: "", name: "", mpn: "", vendorPn: "",
         qty: null, count: null, dateCode: "", lot: "", country: "", notes: "", source: "manual", raw: "", merged: [],
-        flags: [], project: "", hasPhoto: false, importKey: "", created: now, updated: now };
+        flags: [], project: "", changes: [], hasPhoto: false, importKey: "", created: now, updated: now };
 }

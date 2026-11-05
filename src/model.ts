@@ -54,10 +54,19 @@ export interface Item {
     merged: string[]; // raw codes of later bags that older versions summed into this record
     flags: string[]; // markers on the record: UNIDENTIFIED, and the user's own ("unopened", "uncounted")
     project: string; // what the parts are for; "" when nothing says
+    changes: Change[]; // what changed since it was saved first, oldest first
     importKey: string; // on records imported from a parts list: the same row imported again has the same key
     hasPhoto: boolean;
     created: number;
     updated: number;
+}
+
+/** One change to a saved record: its count, its bag quantity, where it is, a flag, its project. */
+export interface Change {
+    at: number; // when, in ms since 1970
+    field: "count" | "qty" | "place" | "flag" | "project";
+    from: string | number | null; // the place is a bag or box id; a flag is in `to` when added, in `from` when taken off
+    to: string | number | null;
 }
 
 export interface Data {
@@ -158,6 +167,56 @@ export function forScan(item: Item, armed: { scanFlags: Record<string, string>; 
     return { ...item, flags, project: item.project || armed.scanProject.trim() };
 }
 
+/** What differs between a stored record and its next version, as changes made at `at`. */
+export function changesBetween(before: Item, after: Item, at: number): Change[] {
+    const out: Change[] = [];
+    const add = (field: Change["field"], from: Change["from"], to: Change["to"]) => out.push({ at, field, from, to });
+    if (before.count !== after.count) {
+        add("count", before.count, after.count);
+    }
+    if (before.qty !== after.qty) {
+        add("qty", before.qty, after.qty);
+    }
+    if (placeIdOf(before) !== placeIdOf(after)) {
+        add("place", placeIdOf(before), placeIdOf(after));
+    }
+    // Unidentified comes and goes with a part number or a name, which the log does not follow.
+    after.flags.filter((f) => f !== UNIDENTIFIED && !before.flags.includes(f)).forEach((f) => add("flag", null, f));
+    before.flags.filter((f) => f !== UNIDENTIFIED && !after.flags.includes(f)).forEach((f) => add("flag", f, null));
+    if (before.project.trim() !== after.project.trim()) {
+        add("project", before.project.trim(), after.project.trim());
+    }
+    return out;
+}
+
+/** A change as written in the history and the CSV: "Q-2", "Q=40", "to Bag 3", "+unopened", "project Synth". */
+export function changeText(c: Change): string {
+    switch (c.field) {
+        case "count": {
+            if (c.from == null || c.to == null) {
+                return c.to == null ? "Q cleared" : `Q=${c.to}`;
+            }
+            const d = Number(c.to) - Number(c.from);
+            return `Q${d > 0 ? "+" : ""}${d}`;
+        }
+        case "qty":
+            return `bag qty ${c.from ?? "none"} -> ${c.to ?? "none"}`;
+        case "place":
+            return c.to ? `to ${title(String(c.to))}` : `out of ${title(String(c.from))}`;
+        case "flag":
+            return c.to ? `+${c.to}` : `-${c.from}`;
+        default:
+            return c.to ? `project ${c.to}` : "no project";
+    }
+}
+
+/** "2026-11-05 14:03", local time. */
+export function formatWhen(ms: number): string {
+    const d = new Date(ms);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 /** Every project named on an item, sorted. */
 export function projectsOf(items: Pick<Item, "project">[]): string[] {
     return [...new Set(items.map((i) => i.project.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -190,6 +249,7 @@ export function normalizeItem(x: Partial<Item> & { id: string }): Item {
         project: "", created: 0, updated: 0, ...x,
         count: x.count === undefined ? x.qty ?? null : x.count,
         merged: x.merged ?? [],
+        changes: x.changes ?? [],
         // A record from before values were kept gets one read from its part number, once.
         value: x.value ?? valueFromPartNumber(x.mpn ?? ""),
         // Before flags the source said it: a code with no part number, or a photo with no code.

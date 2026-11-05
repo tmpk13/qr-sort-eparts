@@ -1,8 +1,10 @@
 // Spreadsheet export: one row per item, its place spelled out, sorted shelf by shelf.
-import { batchTitle, display, itemTag, placeOfItem, printable, type Data, type Item } from "./model.ts";
+import { batchTitle, changeText, display, formatWhen, itemTag, placeOfItem, printable, type Data, type Item }
+    from "./model.ts";
 
 export const CSV_COLUMNS = ["id", "type", "value", "name", "mpn", "vendor_pn", "bag_qty", "count", "date_code", "lot",
-    "country", "source", "flags", "project", "bag", "box", "shelf", "position", "batch", "notes", "code", "created"];
+    "country", "source", "flags", "project", "bag", "box", "shelf", "position", "batch", "notes", "code", "created",
+    "changes"];
 
 export function csvCell(v: string | number | null | undefined): string {
     let s = v == null ? "" : String(v);
@@ -33,7 +35,8 @@ export function toCsv(data: Data, items: Item[] = data.items): string {
             display(p.box),
             display(p.shelf),
             p.box?.position ?? null, batch ? batchTitle(batch) : "", item.notes, printable(item.raw),
-            item.created ? new Date(item.created).toISOString() : ""];
+            item.created ? new Date(item.created).toISOString() : "",
+            item.changes.map((c) => `${formatWhen(c.at)} ${changeText(c)}`).join("; ")];
         return { sortKey, cells };
     });
     rows.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));

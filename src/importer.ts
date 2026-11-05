@@ -143,9 +143,9 @@ const HEADINGS: [Column, string[]][] = [
     ["shelf", ["shelf", "rack"]],
 ];
 
-// Columns left out of the notes too: qr-sort's item number, batch and box position mean nothing in
-// another database (box order comes from row order), and line numbers mean nothing at all.
-const IGNORED = new Set(["id", "batch", "position", "index", "no", "line", "lineno"]);
+// Columns left out of the notes too: qr-sort's item number, batch, box position and change log mean
+// nothing in another database (box order comes from row order), and line numbers mean nothing at all.
+const IGNORED = new Set(["id", "batch", "position", "changes", "index", "no", "line", "lineno"]);
 
 const IDENTITY: Column[] = ["mpn", "vendorPn", "name", "code"];
 
