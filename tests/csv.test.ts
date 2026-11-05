@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { CSV_COLUMNS, csvCell, toCsv } from "../src/csv.ts";
-import { normalizeItem, type Data } from "../src/model.ts";
+import { CSV_COLUMNS, csvCell, fileStamp, toCsv } from "../src/csv.ts";
+import { itemsUnder, normalizeItem, type Data } from "../src/model.ts";
 
 describe("CSV export", () => {
     test("cells are quoted when they need it and kept from running as formulas", () => {
@@ -42,5 +42,15 @@ describe("CSV export", () => {
         expect(lines[4]).toEndWith(",2026-10-23T00:00:00.000Z");
         expect(lines[5]).toContain("Batch 1 K7Q2");
         expect(lines[6]).toStartWith("I-5,,,,,,,,,,,unknown,unidentified,,,,,,,hello,");
+
+        // One box: its bags' items and the ones straight in it, nothing else.
+        const box2 = toCsv(data, itemsUnder(["box-2"], data)).trim().split("\r\n");
+        expect(box2.map((l) => l.split(",")[0])).toEqual(["id", "I-2", "I-4", "I-6"]);
+        expect(toCsv(data, [])).toBe(CSV_COLUMNS.join(",") + "\r\n");
+    });
+
+    test("export files carry the local date and time", () => {
+        expect(fileStamp(new Date(2026, 10, 5, 14, 3))).toBe("2026-11-05-1403");
+        expect(fileStamp(new Date(2026, 0, 9, 7, 30))).toBe("2026-01-09-0730");
     });
 });

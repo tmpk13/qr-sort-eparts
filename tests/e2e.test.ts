@@ -272,6 +272,16 @@ describe.skipIf(!enabled)("app in a browser", () => {
             await list.locator("li.item").filter({ hasText: "I-2 1k Spare 1k" }).waitFor();
             await bar.getByRole("button", { name: "Select none" }).click();
 
+            // The selection exported on its own: one bag names the file.
+            await list.locator("li.bag").filter({ hasText: "Bag 1: 0805 resistors" }).click();
+            const download = page.waitForEvent("download");
+            await bar.getByRole("button", { name: "Export selected" }).click();
+            const file = await download;
+            expect(file.suggestedFilename()).toMatch(/^qr-sort-bag-1-\d{4}-\d\d-\d\d-\d{4}\.csv$/);
+            const rows = (await Bun.file((await file.path())!).text()).trim().split("\r\n");
+            expect(rows.slice(1).map((r) => r.split(",")[0])).toEqual(["I-1", "I-2"]);
+            await bar.getByRole("button", { name: "Select none" }).click();
+
             // An empty bag and an empty box, deleted together.
             await list.locator("li.bag").filter({ hasText: "Bag 2: Ceramic caps" }).click();
             await list.locator("li.box").filter({ hasText: "Box 3: Connectors" }).click();
@@ -400,13 +410,22 @@ describe.skipIf(!enabled)("app in a browser", () => {
 
             const download = page.waitForEvent("download");
             await page.getByRole("button", { name: "Export CSV" }).click();
-            const csv = await Bun.file((await (await download).path())!).text();
+            const file = await download;
+            expect(file.suggestedFilename()).toMatch(/^qr-sort-\d{4}-\d\d-\d\d-\d{4}\.csv$/);
+            const csv = await Bun.file((await file.path())!).text();
             const lines = csv.trim().split("\r\n");
             expect(lines[0]).toStartWith("id,type,value,name,mpn,vendor_pn,bag_qty,count,");
             expect(lines).toHaveLength(6);
             expect(csv).toContain("I-1,resistor,10k,,RC0805FR-0710KL,");
             expect(csv).toContain("I-4,,,,,,,,,,,unknown,unidentified,Bag 2: Ceramic caps,Box 1: Passives,");
             expect(csv).toContain("I-5,,,Mystery caps,,,,,,,,manual,,Bag 2: Ceramic caps,Box 1: Passives,");
+
+            // One box on its own: everything is in Box 1 by now, in Bag 2.
+            const boxDownload = page.waitForEvent("download");
+            await page.getByRole("button", { name: "Export Box 1: Passives as CSV" }).click();
+            const boxFile = await boxDownload;
+            expect(boxFile.suggestedFilename()).toMatch(/^qr-sort-box-1-\d{4}-\d\d-\d\d-\d{4}\.csv$/);
+            expect((await Bun.file((await boxFile.path())!).text()).trim().split("\r\n")).toHaveLength(6);
         } finally {
             await browser.close();
         }

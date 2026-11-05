@@ -1,6 +1,7 @@
 // Settings: scanning defaults, the marker count, the print bridge, label size, camera choice, imports
 // and backups.
 import { useState } from "preact/hooks";
+import { fileStamp } from "../csv.ts";
 import { bridgeUrl, downloadBlob, nativeApp, printerInfo, type PrinterInfo } from "../printer.ts";
 import { DEFAULTS, useSettings } from "../settings.ts";
 import type { Item } from "../model.ts";
@@ -59,8 +60,8 @@ export function SettingsView() {
 
     const exportJson = async () => {
         const b = await store.exportBackup();
-        const day = new Date().toISOString().slice(0, 10);
-        downloadBlob(new Blob([JSON.stringify(b, null, 2)], { type: "application/json" }), `qr-sort-${day}.json`);
+        downloadBlob(new Blob([JSON.stringify(b, null, 2)], { type: "application/json" }),
+            `qr-sort-${fileStamp(new Date(b.exported))}.json`);
     };
 
     const importJson = async (file: File) => {

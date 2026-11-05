@@ -1,5 +1,5 @@
 // Spreadsheet export: one row per item, its place spelled out, sorted shelf by shelf.
-import { batchTitle, display, itemTag, placeOfItem, printable, type Data } from "./model.ts";
+import { batchTitle, display, itemTag, placeOfItem, printable, type Data, type Item } from "./model.ts";
 
 export const CSV_COLUMNS = ["id", "type", "value", "name", "mpn", "vendor_pn", "bag_qty", "count", "date_code", "lot",
     "country", "source", "flags", "bag", "box", "shelf", "position", "batch", "notes", "code", "created"];
@@ -13,8 +13,15 @@ export function csvCell(v: string | number | null | undefined): string {
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function toCsv(data: Data): string {
-    const rows = data.items.map((item) => {
+/** "2026-11-05-1403": the local date and time an export was made, for its file name. */
+export function fileStamp(d = new Date()): string {
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`;
+}
+
+/** The items given (every item when none are), as CSV. */
+export function toCsv(data: Data, items: Item[] = data.items): string {
+    const rows = items.map((item) => {
         const p = placeOfItem(item, data);
         const batch = data.batches.find((b) => b.id === item.batchId);
         // Placed things first (shelf, then position on it, box, bag), the rest after them.

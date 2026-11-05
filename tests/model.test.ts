@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { display, findRescan, guide, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseQrPayload,
-    placeFields, placeIdOf, placeOfBag, placeOfItem, placeText, qrPayload, scopeOf, search, sortItems, title,
+    itemsUnder, placeFields, placeIdOf, placeOfBag, placeOfItem, placeText, qrPayload, scopeOf, search, sortItems, title,
     UNIDENTIFIED, unidentifiedKind, type Box, type Data, type Item } from "../src/model.ts";
 
 function box(id: string, shelfId: string | null, position: number | null): Box {
@@ -79,6 +79,18 @@ describe("places and search", () => {
         const caps = { ...data, boxes: data.boxes.map((b) => (b.id === "box-4" ? { ...b, name: "Op amps" } : b)),
             items: [...data.items, loose] };
         expect(search("op amps lm358", caps).map((h) => h.id)).toEqual(["i3"]);
+    });
+
+    test("what is under shelves, boxes and bags, with items picked one by one", () => {
+        const more = { ...data, items: [...data.items, normalizeItem({ id: "i3", seq: 3, boxId: "box-2" }),
+            normalizeItem({ id: "i4", seq: 4, boxId: "box-4" }), normalizeItem({ id: "i5", seq: 5 })] };
+        const ids = (picked: string[]) => itemsUnder(picked, more).map((i) => i.id);
+        expect(ids(["shelf-1"])).toEqual(["i1", "i3"]);
+        expect(ids(["box-2"])).toEqual(["i1", "i3"]);
+        expect(ids(["bag-1"])).toEqual(["i1"]);
+        expect(ids(["bag-2", "i5", "box-4"])).toEqual(["i2", "i4", "i5"]);
+        expect(ids(["shelf-2"])).toEqual(["i4"]);
+        expect(ids([])).toEqual([]);
     });
 
     test("prefix matches on the part number rank first", () => {

@@ -1,10 +1,10 @@
 // Browse: the shelf, box and bag tree with editing, placement, labels and item details; an edit
 // mode to select many things at once and move them; batches, unidentified codes and photos.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { toCsv } from "../csv.ts";
+import { fileStamp, toCsv } from "../csv.ts";
 import { readMarkerCount } from "../marker.ts";
-import { batchTitle, display, isUnidentified, itemName, itemTag, placeOfItem, printable, sortItems, title,
-    unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
+import { batchTitle, display, isUnidentified, itemName, itemTag, itemsUnder, kindOf, placeOfItem, printable, sortItems,
+    title, unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
     from "../model.ts";
 import { takeFocus } from "../nav.ts";
 import { editRows, selectRows, type Row, type RowKind } from "../selection.ts";
@@ -23,9 +23,15 @@ interface Actions {
     order: ItemOrder; // how item lists are sorted
 }
 
-export function exportCsv(data: Data): void {
-    const day = new Date().toISOString().slice(0, 10);
-    downloadBlob(new Blob([toCsv(data)], { type: "text/csv" }), `qr-sort-${day}.csv`);
+/**
+ * Saves a CSV of everything, or of what is under the shelves, boxes, bags and items given: one of
+ * them named in the file ("qr-sort-box-3-2026-11-05-1403.csv"), several as a selection.
+ */
+export function exportCsv(data: Data, ids?: string[]): void {
+    const items = ids ? itemsUnder(ids, data) : data.items;
+    const what = !ids ? "" : ids.length === 1 && kindOf(ids[0]) ? `${ids[0]}-` : "selection-";
+    downloadBlob(new Blob([toCsv(data, items)], { type: "text/csv" }), `qr-sort-${what}${fileStamp()}.csv`);
+    toast(`Exported ${items.length} items`, "ok");
 }
 
 export function BrowseView() {
@@ -117,6 +123,12 @@ export function BrowseView() {
     );
 }
 
+/** Saves a CSV of what is on a shelf or in a box or bag. */
+function CsvButton(p: { thing: Shelf | Box | Bag }) {
+    const what = `Export ${display(p.thing)} as CSV`;
+    return <button class="btn small" title={what} aria-label={what} onClick={() => exportCsv(store.data, [p.thing.id])}>CSV</button>;
+}
+
 /** Whether the focused item sits in this bag (or in this box, in a bag or not, or on this shelf). */
 function holds(a: Actions, where: { bagId?: string; boxId?: string; shelfId?: string }): boolean {
     const item = store.item(a.focus);
@@ -135,6 +147,7 @@ function ShelfNode(p: { shelf: Shelf; a: Actions }) {
             <summary>{display(p.shelf)} <span class="muted">{boxes.length} boxes</span></summary>
             <div class="row actions">
                 <button class="btn small" onClick={() => p.a.edit("shelf", p.shelf.id)}>Rename</button>
+                <CsvButton thing={p.shelf} />
                 <button class="btn small" onClick={() => store.createBox("", p.shelf.id).then((b) => p.a.edit("box", b.id))}>Add box</button>
                 <button class="btn small danger" onClick={() => confirm(`Delete ${display(p.shelf)}? Its boxes stay, unplaced.`)
                     && store.deleteShelf(p.shelf.id)}>Delete</button>
@@ -166,6 +179,7 @@ function BoxNode(p: { box: Box; a: Actions }) {
             <div class="row actions">
                 <button class="btn small" onClick={() => p.a.edit("box", p.box.id)}>Edit</button>
                 <button class="btn small" onClick={() => p.a.label(p.box.id, p.box.name)}>Label</button>
+                <CsvButton thing={p.box} />
                 <button class="btn small" onClick={() => store.createBag("", p.box.id).then((b) => p.a.edit("bag", b.id))}>Add bag</button>
                 <button class="btn small danger" onClick={() => confirm(`Delete ${display(p.box)}? Its bags stay, unplaced.`)
                     && store.deleteBox(p.box.id)}>Delete</button>
@@ -201,6 +215,7 @@ function BagNode(p: { bag: Bag; a: Actions }) {
             <div class="row actions">
                 <button class="btn small" onClick={() => p.a.edit("bag", p.bag.id)}>Edit</button>
                 <button class="btn small" onClick={() => p.a.label(p.bag.id, p.bag.name)}>Label</button>
+                <CsvButton thing={p.bag} />
                 <button class="btn small danger" onClick={() => confirm(`Delete ${display(p.bag)} and its ${items.length} items?`)
                     && store.deleteBag(p.bag.id)}>Delete</button>
             </div>
@@ -428,6 +443,7 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
                     )}
                     {only && <RenameRow key={only.id} row={only} />}
                     <div class="row">
+                        <button class="btn" onClick={() => exportCsv(p.data, chosen.map((r) => r.id))}>Export selected</button>
                         <button class="btn danger" onClick={remove}>Delete selected</button>
                         <button class="btn" onClick={() => setSelected(new Set())}>Select none</button>
                     </div>

@@ -34,7 +34,8 @@
   scanned or by type then value, in each bag and in a box's "All parts" list. "Not placed" collects
   anything without a home. Edit mode selects with click and shift-click (shelves too) and moves items
   to a bag or straight into a box, bags to a box, boxes to a shelf; one thing selected can be renamed,
-  and anything selected deleted. Export CSV.
+  and anything selected deleted. Export CSV: everything, one shelf, box or bag (its CSV button), or
+  what is selected in edit mode; export and backup file names carry the date and time.
 - **Import**: in Settings, every CSV file and Google Sheet in a Drive folder (through the Drive
   script and Worker below), or one CSV file. Columns are matched by heading: qr-sort's own CSV and distributor
   order exports; other columns go in the notes. Rows go in the bag, box and shelf they name

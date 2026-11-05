@@ -302,6 +302,19 @@ export function placeText(p: Place): string {
     return parts.length ? parts.join(" in ") : "not placed";
 }
 
+/**
+ * Every item under the shelves, boxes and bags given (in their bags, and in the boxes outside any
+ * bag), with the items named by their own keys: what an export of a selection holds.
+ */
+export function itemsUnder(ids: string[], data: Pick<Data, "boxes" | "bags" | "items">): Item[] {
+    const of = (kind: Kind) => ids.filter((id) => kindOf(id) === kind);
+    const shelves = new Set(of("shelf"));
+    const boxes = new Set([...of("box"), ...data.boxes.filter((b) => b.shelfId && shelves.has(b.shelfId)).map((b) => b.id)]);
+    const bags = new Set([...of("bag"), ...data.bags.filter((b) => b.boxId && boxes.has(b.boxId)).map((b) => b.id)]);
+    const items = new Set(ids);
+    return data.items.filter((i) => items.has(i.id) || (i.bagId ? bags.has(i.bagId) : !!i.boxId && boxes.has(i.boxId)));
+}
+
 export interface Hit {
     kind: "item" | "bag" | "box";
     id: string;
