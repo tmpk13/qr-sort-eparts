@@ -30,6 +30,7 @@ export interface Settings {
     flagButtons: string[]; // flags offered as buttons when scanning and editing
     scanFlags: Record<string, "once" | "every">; // flags for the next bag saved only, or for every one
     scanProject: string; // the project every bag saved is for, "" for none
+    printLabels: boolean; // print a bag's own label as it is saved
 }
 
 export const DEFAULTS: Settings = {
@@ -37,7 +38,7 @@ export const DEFAULTS: Settings = {
     cameraId: "", zoom: 1, stills: true, textFallback: false, ocrConfidence: 70, led: true, currentPlaceId: null,
     batchMode: false, currentBatchId: null, typeHints: {}, sortItems: "scanned", marker: null, readMarker: false,
     markerConfidence: 70, driveUrl: "", driveToken: "", flagButtons: ["uncounted", "unopened", "low"], scanFlags: {},
-    scanProject: "",
+    scanProject: "", printLabels: false,
 };
 
 const KEY = "qr-sort.settings";

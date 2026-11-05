@@ -1,6 +1,7 @@
-// Label images for bags and boxes: a QR code with the id and name beside it (below it on tall
-// labels), drawn at the printer's 8 dots per mm as pure black and white.
+// Label images for bags, boxes and single parts bags: a QR code with the id and name beside it
+// (below it on tall labels), drawn at the printer's 8 dots per mm as pure black and white.
 import QRCode from "qrcode";
+import { formatWhen, itemName, itemPayload, itemTag, qrPayload, title, type Item } from "./model.ts";
 
 export const DOTS_PER_MM = 8;
 export const MARGIN = 8; // dots
@@ -11,6 +12,32 @@ export interface LabelSpec {
     subtitle: string; // the name, may be empty
     wMm: number;
     hMm: number;
+    maxScale?: number; // dots per QR module at most; as many as fit when not given
+}
+
+/** What a label says, and what it is called in messages and as a file. */
+export interface LabelText {
+    payload: string;
+    title: string; // "BOX 3", "I-12"
+    subtitle: string; // lines with "\n" between them
+    what: string; // "Box 3", "I-12"
+    file: string; // "box-3.png"
+    maxScale?: number; // dots per QR module at most, leaving the text more room
+}
+
+/** A bag's or box's label: its number big, its name below. */
+export function containerLabel(id: string, name: string): LabelText {
+    return { payload: qrPayload(id), title: title(id).toUpperCase(), subtitle: name, what: title(id), file: `${id}.png` };
+}
+
+/** A parts bag's own label: its number, what is in it, the bag quantity and when it was saved, the project. */
+export function itemLabel(item: Item): LabelText {
+    const qty = item.qty ?? item.count;
+    const lines = [`${item.value ? `${item.value} ` : ""}${itemName(item)}`,
+        `${qty != null ? `x${qty}  ` : ""}${formatWhen(item.created)}`, item.project ? `for ${item.project}` : ""];
+    // Its text matters more than a box label's: 4 dots per module (a 14.5 mm code) leaves it about twice the width.
+    return { payload: itemPayload(item), title: itemTag(item), subtitle: lines.filter(Boolean).join("\n"),
+        what: itemTag(item), file: `item-${item.seq}.png`, maxScale: 4 };
 }
 
 export interface Layout {
@@ -26,7 +53,7 @@ export function layout(spec: LabelSpec, modules: number): Layout {
     const h = Math.round(spec.hMm * DOTS_PER_MM);
     const avail = Math.min(w, h) - 2 * MARGIN;
     const n = modules + 4; // two quiet modules each side
-    const scale = Math.floor(avail / n);
+    const scale = Math.min(spec.maxScale ?? Infinity, Math.floor(avail / n));
     if (scale < 2) {
         throw new Error(`QR code too large for a ${spec.wMm}x${spec.hMm} mm label`);
     }

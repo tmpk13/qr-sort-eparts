@@ -2,6 +2,7 @@
 // mode to select many things at once and move them; batches, unidentified codes and photos.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fileStamp, toCsv } from "../csv.ts";
+import { containerLabel, itemLabel, type LabelText } from "../label.ts";
 import { readMarkerCount } from "../marker.ts";
 import { batchTitle, changeText, display, formatWhen, isUnidentified, itemName, itemTag, itemsUnder, kindOf,
     placeOfItem, printable, sortItems, title, UNIDENTIFIED, unidentifiedKind, withFlag, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
@@ -11,8 +12,8 @@ import { editRows, selectRows, type Row, type RowKind } from "../selection.ts";
 import { downloadBlob } from "../printer.ts";
 import { settings, useSettings } from "../settings.ts";
 import { store, useData } from "../store.ts";
-import { Field, ItemForm, ItemTitle, LabelDialog, Modal, PlaceSelect, QtyBadge, Thumb, toast, usePhotoUrl, val,
-    waitingClass } from "../ui.tsx";
+import { Field, ItemForm, ItemTitle, LabelDialog, Modal, PlaceSelect, printLabels, QtyBadge, Thumb, toast, usePhotoUrl,
+    val, waitingClass } from "../ui.tsx";
 import { ItemList } from "./find.tsx";
 
 interface Actions {
@@ -39,12 +40,12 @@ export function BrowseView() {
     const [s, setS] = useSettings();
     const [arrival] = useState(() => takeFocus());
     const [edit, setEdit] = useState<{ kind: Kind; id: string } | null>(null);
-    const [label, setLabel] = useState<{ id: string; name: string } | null>(null);
+    const [label, setLabel] = useState<LabelText | null>(null);
     const [itemId, setItemId] = useState<string | null>(arrival?.itemId ?? null);
     const [editMode, setEditMode] = useState(false);
     const actions: Actions = {
         edit: (kind, id) => setEdit({ kind, id }),
-        label: (id, name) => setLabel({ id, name }),
+        label: (id, name) => setLabel(containerLabel(id, name)),
         item: (id) => setItemId(id),
         focus: arrival?.itemId ?? null,
         order: s.sortItems,
@@ -117,7 +118,7 @@ export function BrowseView() {
                 </div>
             )}
             {edit && <EditDialog kind={edit.kind} id={edit.id} onClose={() => setEdit(null)} />}
-            {label && <LabelDialog id={label.id} name={label.name} onClose={() => setLabel(null)} />}
+            {label && <LabelDialog label={label} onClose={() => setLabel(null)} />}
             {itemId && <ItemDialog id={itemId} onClose={() => setItemId(null)} />}
         </div>
     );
@@ -372,6 +373,7 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
     const [itemTo, setItemTo] = useState<string | null>(null);
     const [boxTo, setBoxTo] = useState("");
     const [shelfTo, setShelfTo] = useState("");
+    const [printing, setPrinting] = useState("");
     // Only rows still in the tree count: a deleted or moved-away thing drops out of the selection.
     const chosen = rows.filter((r) => r.kind !== "head" && selected.has(r.id));
     const picked = (kind: RowKind) => chosen.filter((r) => r.kind === kind).map((r) => r.id);
@@ -413,6 +415,24 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
     const moveBoxes = async () => {
         await store.moveBoxes(boxes, shelfTo || null);
         done(`Moved ${boxes.length} boxes to ${display(store.shelf(shelfTo)) || "no shelf"}`);
+    };
+    /** The labels of what is selected: each item's own, each bag's and box's; shelves have none. */
+    const print = async () => {
+        const labels = chosen.flatMap((r) => (r.item ? [itemLabel(r.item)] : r.kind === "bag" || r.kind === "box"
+            ? [containerLabel(r.id, nameOf(r))] : []));
+        setPrinting(`0 of ${labels.length}`);
+        let printed = 0;
+        try {
+            await printLabels(labels, (n) => {
+                printed = n;
+                setPrinting(`${n} of ${labels.length}`);
+            });
+            toast(`Printed ${labels.length} labels`, "ok");
+        } catch (err) {
+            toast(`Printed ${printed} of ${labels.length} labels. ${(err as Error).message}`, "err");
+        } finally {
+            setPrinting("");
+        }
     };
     const remove = async () => {
         // Items in a selected bag go with it; what is in a box or on a shelf stays, unplaced.
@@ -483,6 +503,9 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
                     {only && <RenameRow key={only.id} row={only} />}
                     <div class="row">
                         <button class="btn" onClick={() => exportCsv(p.data, chosen.map((r) => r.id))}>Export selected</button>
+                        <button class="btn" disabled={!!printing || chosen.every((r) => r.kind === "shelf")} onClick={print}>
+                            {printing ? `Printing ${printing}...` : "Print labels"}
+                        </button>
                         <button class="btn danger" onClick={remove}>Delete selected</button>
                         <button class="btn" onClick={() => setSelected(new Set())}>Select none</button>
                     </div>
@@ -587,6 +610,7 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
     const stored = store.item(p.id);
     const [item, setItem] = useState<Item | null>(stored ?? null);
     const [reading, setReading] = useState(false);
+    const [labelOpen, setLabelOpen] = useState(false);
     const photo = usePhotoUrl(p.id, !!stored?.hasPhoto);
     if (!item) {
         return null;
@@ -647,8 +671,10 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
                         {reading ? "Reading..." : "Read count from photo"}
                     </button>
                 )}
+                {stored && <button class="btn" onClick={() => setLabelOpen(true)}>Label</button>}
                 <button class="btn danger" onClick={remove}>Delete</button>
             </div>
+            {labelOpen && stored && <LabelDialog label={itemLabel(stored)} onClose={() => setLabelOpen(false)} />}
         </Modal>
     );
 }

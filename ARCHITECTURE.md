@@ -23,7 +23,7 @@ classDiagram
     class model { guide() search() qrPayload() }
     class Store { data, mutations }
     class Db { IndexedDB via idb }
-    class label { renderLabel() }
+    class label { renderLabel() containerLabel() itemLabel() }
     class printer { printerInfo() printPng() }
     class Bridge { bridge.py: static files, /api/printer, /api/print, /api/led }
     class tprint { UsbPrinter BtPrinter print_image() }
@@ -76,6 +76,7 @@ classDiagram
     BrowseView --> Store
     Store --> Db
     BrowseView --> label
+    InventoryView --> label : a bag's own label, auto print
     label --> printer : PNG
     printer --> Bridge : HTTP
     Bridge --> tprint

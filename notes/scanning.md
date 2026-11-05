@@ -110,6 +110,20 @@ gantt
   dropped and a manual one opens for checking. A read is ignored if a code turned up meanwhile.
   `NOMINIFY=1 bun run build.ts` keeps names readable when a bundle error needs a stack.
 
+## A bag's own label
+
+- **What the code holds**: `qrsort:item:<number>:<when the record was saved, UTC yyyymmddhhmm>`.
+  The number is unique in one database only, and the phone app and a desktop browser keep separate
+  ones; with the time, a label from another database is refused instead of moving a stranger's
+  record. A backup restore keeps numbers and times, so labels stay good; a CSV import numbers anew,
+  so they do not. UTC so a time-zone change does not orphan labels (the printed text is local).
+  The `qrcode` library splits it into byte and numeric segments, which keeps it a version 2 symbol
+  (25 modules) up to five-digit numbers.
+- **Read first, its bag's code held**: `pickCode` ranks a bag's own label above every other code, as
+  it names the very record. Some frames read only the Data Matrix beside it; captured, that would be
+  a new bag wherever the record is not (another box). So once the label is read, the record's raw code
+  (and its 1D key) is held with it in `AutoCapture` until the bag leaves the frame.
+
 ## Auto capture across restarts
 
 - **Auto capture across restarts**: the "held" code survived stopping the camera, so after

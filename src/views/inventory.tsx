@@ -1,19 +1,20 @@
 // Inventory: scan bags into the current bag or batch, with auto capture, auto save and photos.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readMarkerCount } from "../marker.ts";
-import { batchTitle, display, hasIdentity, itemName, itemTag, isUnidentified, parseQrPayload, placeFields, placeOfItem,
-    placeText, title, UNIDENTIFIED, unidentifiedKind, forScan, type Item, type LabelKind, type Unidentified }
-    from "../model.ts";
+import { itemLabel, type LabelText } from "../label.ts";
+import { batchTitle, display, forScan, hasIdentity, itemByLabel, itemName, itemTag, isUnidentified, parseItemPayload,
+    parseQrPayload, placeFields, placeIdOf, placeOfItem, placeText, title, UNIDENTIFIED, unidentifiedKind,
+    type Item, type ItemLabel, type LabelKind, type Unidentified } from "../model.ts";
 import { goTo } from "../nav.ts";
 import { ledFlash, ledSteady } from "../led.ts";
 import { readText, warmUp } from "../ocr.ts";
 import { familyKey, guessType, identifiable, parseCode, parseLabelText, type Parsed, type TextRead } from "../parse.ts";
-import { AutoCapture, FORMATS_PARTS, pickCode, type Camera, type Decoder, type Detection } from "../scanner.ts";
+import { AutoCapture, FORMATS_PARTS, linearKey, pickCode, type Camera, type Decoder, type Detection } from "../scanner.ts";
 import { settings, useSettings, type Settings } from "../settings.ts";
 import { blankItem, store, useData, type SaveResult } from "../store.ts";
 import { valueFromDescription, valueFromPartNumber } from "../value.ts";
-import { BlobImage, CameraPanel, ItemForm, ItemTitle, PlaceSelect, QtyBadge, Thumb, Toggle, toast, val, waitingClass,
-    type Flash } from "../ui.tsx";
+import { BlobImage, CameraPanel, ItemForm, ItemTitle, LabelDialog, PlaceSelect, QtyBadge, queueLabel, Thumb, Toggle,
+    toast, val, waitingClass, type Flash } from "../ui.tsx";
 
 /** Where a scan goes: a bag, a box directly, or a batch. */
 export interface Target {
@@ -157,6 +158,7 @@ export function InventoryView() {
     const [textStatus, setTextStatus] = useState("");
     const [batchPlace, setBatchPlace] = useState<string | null>(null);
     const [lastId, setLastId] = useState<string | null>(null);
+    const [labelFor, setLabelFor] = useState<LabelText | null>(null);
     const rig = useRef<{ camera: Camera; decoder: Decoder } | null>(null);
     const last = useRef<Detection[]>([]);
     const auto = useRef(new AutoCapture(2, 1500));
@@ -231,6 +233,12 @@ export function InventoryView() {
     };
 
     async function capture(text: string, shoot: () => Promise<Blob | null>): Promise<void> {
+        const own = parseItemPayload(text);
+        if (own) {
+            captured.current = text;
+            await onItemLabel(own);
+            return;
+        }
         const label = parseQrPayload(text);
         if (label) {
             onLabel(label.kind, label.id);
@@ -259,6 +267,9 @@ export function InventoryView() {
                 const r = await store.saveItem(item, keepShot ? shot : null);
                 if (!r.rescan) {
                     spendOnce();
+                    if (settings.value.printLabels) {
+                        queueLabel(itemLabel(r.item));
+                    }
                 }
                 const o = outcome(r);
                 show(o);
@@ -386,6 +397,55 @@ export function InventoryView() {
         }
     }
 
+    /**
+     * A bag's own label names its record: it goes into the bag or box being filled, or the batch, with
+     * the flags and project armed; with nothing being filled, the sign only says where it is.
+     */
+    async function onItemLabel(label: ItemLabel): Promise<void> {
+        const found = itemByLabel(store.data.items, label);
+        if (!found || found === "other") {
+            const text = found ? `This I-${label.seq} label is from another database` : `I-${label.seq} is not in the database`;
+            show({ kind: "err", text, at: Date.now() });
+            toast(text, "err");
+            return;
+        }
+        busy.current = true;
+        try {
+            // Its distributor code may read alone in a later frame: still this bag, not a new one.
+            if (found.raw) {
+                auto.current.alsoHold(found.raw);
+                auto.current.alsoHold(linearKey(found));
+            }
+            const cur = settings.value;
+            const t = cur.batchMode || fillingId() ? await target() : null;
+            const dest = !t ? {} : t.batchId ? { bagId: null, boxId: null, batchId: t.batchId } : { bagId: t.bagId, boxId: t.boxId };
+            const next = forScan({ ...found, ...dest }, cur);
+            const moved = placeIdOf(next) !== placeIdOf(found) || next.batchId !== found.batchId;
+            const added = [...next.flags.filter((f) => !found.flags.includes(f)).map((f) => `+${f}`),
+                next.project !== found.project ? `for ${next.project}` : ""].filter(Boolean);
+            if (moved || added.length) {
+                await store.saveItem(next);
+                spendOnce();
+            }
+            const saved = store.item(found.id) ?? next;
+            const what = `${itemTag(saved)} ${saved.value ? `${saved.value} ` : ""}${itemName(saved)}`;
+            const where = whereText(saved);
+            const at = Date.now();
+            const f: Flash = moved ? { kind: "ok", text: `Moved ${what} to ${where}`, at }
+                : added.length ? { kind: "ok", text: `${what} in ${where}: ${added.join(", ")}`, at }
+                    : t ? { kind: "elsewhere", text: `Already in ${where}: ${what}`, at }
+                        : { kind: "elsewhere", text: `${what} is in ${where}`, at };
+            show(f);
+            toast(f.text, f.kind === "ok" ? "ok" : "info");
+            setLastId(found.id);
+        } catch (err) {
+            show({ kind: "err", text: (err as Error).message, at: Date.now() });
+            toast((err as Error).message, "err");
+        } finally {
+            busy.current = false;
+        }
+    }
+
     function onLabel(kind: LabelKind, id: string): void {
         if (kind === "bag") {
             const b = store.bag(id);
@@ -494,6 +554,9 @@ export function InventoryView() {
         const r = await store.saveItem(draft, photo);
         if (!r.rescan) {
             spendOnce();
+            if (settings.value.printLabels) {
+                queueLabel(itemLabel(r.item));
+            }
         }
         const o = outcome(r);
         show(o);
@@ -551,6 +614,7 @@ export function InventoryView() {
                         {s.marker && (
                             <Toggle label="Read marker count" value={s.readMarker} onChange={(v) => setS({ readMarker: v })} />
                         )}
+                        <Toggle label="Print label" value={s.printLabels} onChange={(v) => setS({ printLabels: v })} />
                     </div>
                 </div>
                 <CameraPanel active={cameraOn} onToggle={() => setCameraOn((on) => !on)} formats={FORMATS_PARTS}
@@ -706,6 +770,7 @@ export function InventoryView() {
                                 </div>
                                 <QtyBadge item={item} />
                                 <button class="btn small" onClick={() => goTo("browse", { itemId: item.id })}>Open</button>
+                                <button class="btn small" onClick={() => setLabelFor(itemLabel(item))}>Label</button>
                                 <button class="btn small danger" onClick={() => confirm(`Delete ${itemName(item)}?`)
                                     && store.deleteItem(item.id)}>Delete</button>
                             </li>
@@ -713,6 +778,7 @@ export function InventoryView() {
                     </ul>
                 ) : <p class="muted">Nothing saved yet.</p>}
             </div>
+            {labelFor && <LabelDialog label={labelFor} onClose={() => setLabelFor(null)} />}
         </div>
     );
 }

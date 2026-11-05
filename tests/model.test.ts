@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { changesBetween, changeText, display, findRescan, formatWhen, forScan, guide, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseFlags,
+import { changesBetween, changeText, display, findRescan, formatWhen, forScan, guide, itemByLabel, itemPayload,
+    labelStamp, parseItemPayload, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseFlags,
     parseQrPayload, projectsOf, withFlag,
     itemsUnder, placeFields, placeIdOf, placeOfBag, placeOfItem, placeText, qrPayload, scopeOf, search, sortItems, title,
     UNIDENTIFIED, unidentifiedKind, type Box, type Data, type Item } from "../src/model.ts";
@@ -29,6 +30,21 @@ describe("ids and labels", () => {
         expect(parseQrPayload(" qrsort:box:12\n")).toEqual({ kind: "box", id: "box-12" });
         expect(parseQrPayload("qrsort:shelf:1")).toBeNull();
         expect(parseQrPayload("https://example.com")).toBeNull();
+    });
+
+    test("a parts bag's own label: its number and when it was saved, matched to the record", () => {
+        const created = Date.UTC(2026, 10, 5, 22, 3, 41);
+        expect(labelStamp(created)).toBe("202611052203");
+        const rec = normalizeItem({ id: "x", seq: 12, created });
+        expect(itemPayload(rec)).toBe("qrsort:item:12:202611052203");
+        expect(parseItemPayload(" qrsort:item:12:202611052203\n")).toEqual({ seq: 12, stamp: "202611052203" });
+        expect(parseItemPayload("qrsort:item:12")).toBeNull();
+        expect(parseQrPayload("qrsort:item:12:202611052203")).toBeNull();
+        const items = [rec, normalizeItem({ id: "y", seq: 13, created: created + 60_000 })];
+        expect(itemByLabel(items, { seq: 12, stamp: "202611052203" })).toBe(rec);
+        // The number is taken here by a record saved at another time: a label of another database.
+        expect(itemByLabel(items, { seq: 13, stamp: "202611052203" })).toBe("other");
+        expect(itemByLabel(items, { seq: 14, stamp: "202611052203" })).toBeUndefined();
     });
 
     test("titles", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AutoCapture, boundsOf, fromRegion, pickCode, type Detection } from "../src/scanner.ts";
+import { AutoCapture, boundsOf, fromRegion, linearKey, pickCode, type Detection } from "../src/scanner.ts";
 
 function det(text: string, format = "DataMatrix"): Detection {
     return { text, format, corners: [] };
@@ -62,6 +62,18 @@ describe("auto capture", () => {
         a.reset();
         expect(a.feed("A", 10)).toBe("A");
     });
+
+    test("codes held along with the captured one stay quiet until the bag is taken away", () => {
+        const a = new AutoCapture(1, 1500);
+        a.alsoHold("ignored"); // nothing held yet: nothing to add to
+        expect(a.feed("label", 0)).toBe("label");
+        a.alsoHold("dm");
+        expect(a.feed("dm", 100)).toBeNull();
+        expect(a.feed("label", 200)).toBeNull();
+        expect(a.feed(null, 2000)).toBeNull();
+        expect(a.feed("dm", 2100)).toBe("dm");
+        expect(a.feed("ignored", 2200)).toBe("ignored");
+    });
 });
 
 describe("code choice", () => {
@@ -70,6 +82,13 @@ describe("code choice", () => {
         expect(pickCode([det("qrsort:bag:1", "QRCode"), det("part", "QRCode")])?.text).toBe("part");
         expect(pickCode([det("q", "QRCode"), det("d", "DataMatrix")])?.text).toBe("d");
         expect(pickCode([det("qrsort:bag:1", "QRCode")])?.text).toBe("qrsort:bag:1");
+    });
+
+    test("a bag's own label comes before every other code", () => {
+        const own = det("qrsort:item:12:202611052203", "QRCode");
+        expect(pickCode([det("d", "DataMatrix"), own, det("qrsort:box:1", "QRCode")])?.text).toBe(own.text);
+        expect(pickCode([det("1PX1", "Code128"), own])?.text).toBe(own.text);
+        expect(linearKey({ mpn: "", vendorPn: "C1" })).toBe("linear:C1");
     });
 });
 

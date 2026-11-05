@@ -2,13 +2,13 @@
 // the item form.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { canvasPng, renderLabel } from "./label.ts";
-import { display, isUnidentified, itemName, itemTag, placeFields, placeIdOf, projectsOf, qrPayload, title,
-    UNIDENTIFIED, unidentifiedKind, withFlag, type Item } from "./model.ts";
+import { canvasPng, renderLabel, type LabelText } from "./label.ts";
+import { display, isUnidentified, itemName, itemTag, placeFields, placeIdOf, projectsOf, UNIDENTIFIED, unidentifiedKind,
+    withFlag, type Item } from "./model.ts";
 import { TYPES } from "./parse.ts";
 import { downloadBlob, nativeApp, printPng, printerInfo, type PrinterInfo } from "./printer.ts";
 import { Camera, Decoder, DIGITAL_ZOOM, Scanner, type Detection, type FrameInfo, type ZoomRange } from "./scanner.ts";
-import { settings, useSettings } from "./settings.ts";
+import { settings, useSettings, type Settings } from "./settings.ts";
 import { store, useData } from "./store.ts";
 import { valueFromPartNumber } from "./value.ts";
 
@@ -291,7 +291,38 @@ export function CameraPanel(p: CameraPanelProps) {
 }
 
 // ---- labels ----
-export function LabelDialog(p: { id: string; name: string; onClose: () => void }) {
+/** The label size in mm: the printer's when it tells, else the one in Settings. */
+function labelSize(info: PrinterInfo | null, s: Settings): [number, number] {
+    return info?.ok && info.labelMm && info.labelMm[0] && info.labelMm[1] ? info.labelMm : [s.labelW, s.labelH];
+}
+
+/** Prints labels one after another, asking the printer for its label size once; calls back after each. */
+export async function printLabels(labels: LabelText[], onEach?: (printed: number) => void): Promise<void> {
+    const s = settings.value;
+    const info = await printerInfo(s.bridgeUrl);
+    if (!info.ok) {
+        throw new Error(`Printer: ${info.error}`);
+    }
+    const [w, h] = labelSize(info, s);
+    let printed = 0;
+    for (const l of labels) {
+        const canvas = renderLabel({ payload: l.payload, title: l.title, subtitle: l.subtitle, wMm: w, hMm: h,
+            maxScale: l.maxScale });
+        await printPng(s.bridgeUrl, await canvasPng(canvas), s.density);
+        onEach?.(++printed);
+    }
+}
+
+let printQueue: Promise<void> = Promise.resolve();
+
+/** Prints a label after the ones queued before it; says when it is printed or why not. */
+export function queueLabel(label: LabelText): void {
+    printQueue = printQueue.then(() => printLabels([label])).then(
+        () => toast(`Printed the label for ${label.what}`, "ok"),
+        (err) => toast(`Label for ${label.what}: ${(err as Error).message}`, "err"));
+}
+
+export function LabelDialog(p: { label: LabelText; onClose: () => void }) {
     const [s] = useSettings();
     const [info, setInfo] = useState<PrinterInfo | null>(null);
     const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -308,12 +339,13 @@ export function LabelDialog(p: { id: string; name: string; onClose: () => void }
     }, [s.bridgeUrl]);
 
     const fromPrinter = !!(info?.ok && info.labelMm && info.labelMm[0] && info.labelMm[1]);
-    const [w, h] = fromPrinter ? info!.labelMm! : [s.labelW, s.labelH];
+    const [w, h] = labelSize(info, s);
+    const l = p.label;
 
     useEffect(() => {
         try {
-            const c = renderLabel({ payload: qrPayload(p.id), title: title(p.id).toUpperCase(), subtitle: p.name,
-                wMm: w, hMm: h });
+            const c = renderLabel({ payload: l.payload, title: l.title, subtitle: l.subtitle, wMm: w, hMm: h,
+                maxScale: l.maxScale });
             c.className = "label-preview";
             setCanvas(c);
             setError("");
@@ -321,7 +353,7 @@ export function LabelDialog(p: { id: string; name: string; onClose: () => void }
             setCanvas(null);
             setError((err as Error).message);
         }
-    }, [p.id, p.name, w, h]);
+    }, [l.payload, l.title, l.subtitle, l.maxScale, w, h]);
 
     useEffect(() => {
         host.current?.replaceChildren(...(canvas ? [canvas] : []));
@@ -334,17 +366,17 @@ export function LabelDialog(p: { id: string; name: string; onClose: () => void }
         setBusy(true);
         try {
             await printPng(s.bridgeUrl, await canvasPng(canvas), s.density);
-            toast(`Printed the label for ${title(p.id)}`, "ok");
+            toast(`Printed the label for ${l.what}`, "ok");
         } catch (err) {
             toast((err as Error).message, "err");
         } finally {
             setBusy(false);
         }
     };
-    const download = async () => canvas && downloadBlob(await canvasPng(canvas), `${p.id}.png`);
+    const download = async () => canvas && downloadBlob(await canvasPng(canvas), l.file);
 
     return (
-        <Modal title={`Label for ${title(p.id)}`} onClose={p.onClose}>
+        <Modal title={`Label for ${l.what}`} onClose={p.onClose}>
             <div ref={host} />
             {error && <p class="muted">{error}</p>}
             <p class="hint">
@@ -357,7 +389,7 @@ export function LabelDialog(p: { id: string; name: string; onClose: () => void }
                 </button>
                 <button class="btn" disabled={!canvas} onClick={download}>Download PNG</button>
             </div>
-            {!nativeApp() && <p class="hint">A downloaded label prints with: uv run ~/thermal-printer/tprint.py -i {p.id}.png</p>}
+            {!nativeApp() && <p class="hint">A downloaded label prints with: uv run ~/thermal-printer/tprint.py -i {l.file}</p>}
         </Modal>
     );
 }

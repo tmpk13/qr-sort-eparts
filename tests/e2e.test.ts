@@ -7,7 +7,8 @@ import { PNG } from "pngjs";
 import { chromium, type Browser, type Page } from "playwright";
 import { prepareZXingModule, readBarcodes, writeBarcode } from "zxing-wasm/full";
 import worker, { type Env } from "../worker/src/index.ts";
-import { DK_OLD } from "./fixtures.ts";
+import { labelStamp } from "../src/model.ts";
+import { DK_NEW, DK_OLD } from "./fixtures.ts";
 import { makeY4m } from "./y4m.ts";
 
 const enabled = process.env.E2E === "1";
@@ -356,6 +357,120 @@ describe.skipIf(!enabled)("app in a browser", () => {
         }
         expect(errors).toEqual([]);
     }, 60000);
+
+    test("a bag's own label: Find knows the part, Inventory moves it, read before its distributor code", async () => {
+        const created = Date.UTC(2023, 10, 14, 22, 13, 20);
+        const own = `qrsort:item:1:${labelStamp(created)}`;
+        const errors: string[] = [];
+        const { browser, page } = await launch(await clip(own, "QRCode"), errors);
+        try {
+            // Records with known times, so the label's text is known before the camera starts.
+            const backup = { app: "qr-sort", version: 2, exported: 0, shelves: [{ id: "shelf-1", name: "Wall", created: 0 }],
+                boxes: [{ id: "box-1", name: "Passives", shelfId: "shelf-1", position: 1, created: 0 },
+                    { id: "box-2", name: "Semis", shelfId: "shelf-1", position: 2, created: 0 }],
+                bags: [{ id: "bag-1", name: "Resistors", boxId: "box-1", created: 0 }],
+                items: [{ id: crypto.randomUUID(), seq: 1, bagId: "bag-1", mpn: "RC0805FR-0710KL", qty: 100,
+                    source: "digikey", raw: DK_NEW, created, updated: created },
+                { id: crypto.randomUUID(), seq: 2, boxId: "box-2", mpn: "LM358", qty: 10, source: "manual",
+                    created: created + 1000, updated: created + 1000 }],
+                batches: [], counters: { shelf: 1, box: 2, bag: 1, item: 2 } };
+            const backupFile = join(work, "own-label-backup.json");
+            await Bun.write(backupFile, JSON.stringify(backup));
+            await page.goto(`${site.url}/#settings`);
+            await page.getByLabel("Restore backup").setInputFiles(backupFile);
+            await page.getByText("Backup restored").waitFor();
+
+            // Find without a target: the label says what the bag is and where it belongs.
+            await page.getByRole("button", { name: "Find" }).click();
+            await page.getByRole("button", { name: "Start camera" }).first().click();
+            const seen = page.locator(".panel").last();
+            await seen.getByText("I-1 10k RC0805FR-0710KL").waitFor({ timeout: 20000 });
+            expect(await seen.textContent()).toContain("Bag 1: Resistors in Box 1: Passives in Shelf 1: Wall #1");
+            // Looking for another part, the bag in view says where the camera is.
+            await page.getByPlaceholder(/Part number/).fill("lm358");
+            await page.locator(".list li.clickable").first().click();
+            await page.locator(".guide").filter({ hasText: "1 to the right" }).waitFor({ timeout: 20000 });
+            await page.getByRole("button", { name: "Clear" }).click();
+            await page.getByPlaceholder(/Part number/).fill("rc0805");
+            await page.locator(".list li.clickable").first().click();
+            await page.locator(".guide").filter({ hasText: "This is it: I-1 RC0805FR-0710KL" }).waitFor({ timeout: 20000 });
+            await shot(page, "find-own-label");
+            await page.getByRole("button", { name: "Stop camera" }).click();
+
+            // Inventory: the label moves its record into the box being filled.
+            await page.getByRole("button", { name: "Inventory" }).click();
+            await page.getByLabel("Bag or box being filled").selectOption("box-2");
+            await page.getByRole("button", { name: "Start camera" }).first().click();
+            const sign = page.locator(".camera .flash.ok");
+            await sign.waitFor({ timeout: 20000 });
+            expect(await sign.textContent()).toBe("Moved I-1 10k RC0805FR-0710KL to Box 2: Semis");
+            await page.getByRole("button", { name: "Stop camera" }).click();
+
+            // The label beside the bag's DigiKey code: the label wins, so no new record from the code.
+            const b64 = async (text: string, format: "QRCode" | "DataMatrix") =>
+                Buffer.from(await (await writeBarcode(text, { format, scale: 6 })).image!.arrayBuffer()).toString("base64");
+            const compose = (codes: string[]) => page.evaluate(async (images: string[]) => {
+                const loaded = await Promise.all(images.map(async (src) => {
+                    const img = new Image();
+                    img.src = `data:image/png;base64,${src}`;
+                    await img.decode();
+                    return img;
+                }));
+                const c = document.createElement("canvas");
+                c.width = loaded.reduce((w, i) => w + i.width + 60, 60);
+                c.height = Math.max(...loaded.map((i) => i.height)) + 120;
+                const ctx = c.getContext("2d")!;
+                ctx.fillStyle = "#fff";
+                ctx.fillRect(0, 0, c.width, c.height);
+                loaded.reduce((x, i) => (ctx.drawImage(i, x, 60), x + i.width + 60), 60);
+                return c.toDataURL("image/png").split(",")[1];
+            }, codes);
+            const photo = async (name: string, codes: string[]) => {
+                const file = join(work, name);
+                await Bun.write(file, Buffer.from(await compose(codes), "base64"));
+                return file;
+            };
+            const both = await photo("own-and-dm.png", [await b64(DK_NEW, "DataMatrix"), await b64(own, "QRCode")]);
+            await page.getByLabel("Bag or box being filled").selectOption("bag-1");
+            await page.getByLabel("Scan a photo").setInputFiles(both);
+            await page.getByText("Moved I-1 10k RC0805FR-0710KL to Bag 1: Resistors").first().waitFor();
+            await page.getByLabel("Scan a photo").setInputFiles(both);
+            await page.getByText("Already in Bag 1: Resistors: I-1 10k RC0805FR-0710KL").first().waitFor();
+            const recent = page.locator(".list").last();
+            expect(await recent.locator("li").count()).toBe(2);
+            await page.getByLabel("Scan a photo").setInputFiles(await photo("alien.png",
+                [await b64("qrsort:item:1:199901010000", "QRCode")]));
+            await page.getByText("This I-1 label is from another database").first().waitFor();
+
+            // Printing a label for each bag saved: tried, and the missing printer is told.
+            await page.getByLabel("Print label").check();
+            await page.getByLabel("Scan a photo").setInputFiles(await photo("dk-old.png", [await b64(DK_OLD, "DataMatrix")]));
+            await page.getByText("Label for I-3: Printer: no printer in the test").waitFor({ timeout: 20000 });
+            // The label itself: I-3 with its number and the time it was saved, in a version 2 code.
+            await recent.locator("li").filter({ hasText: "I-3" }).getByRole("button", { name: "Label" }).click();
+            const canvas = page.locator("canvas.label-preview");
+            await canvas.waitFor();
+            const png = Buffer.from((await canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL("image/png"))).split(",")[1],
+                "base64");
+            const read = await readBarcodes(new Uint8Array(png), { formats: ["QRCode"] });
+            expect(read.map((r) => r.text)).toHaveLength(1);
+            expect(read[0].text).toMatch(/^qrsort:item:3:\d{12}$/);
+            expect(await page.locator(".modal h2").textContent()).toBe("Label for I-3");
+            await shot(page, "item-label");
+            await page.getByRole("button", { name: "Close" }).click();
+
+            // Edit mode prints the labels of what is selected, and says why it could not.
+            await page.getByRole("button", { name: "Browse", exact: true }).click();
+            await page.getByRole("button", { name: "Edit mode" }).click();
+            await page.locator(".edit-list li.item").filter({ hasText: "I-1 " }).click();
+            await page.locator(".edit-list li.bag").first().click();
+            await page.locator(".selection-bar").getByRole("button", { name: "Print labels" }).click();
+            await page.getByText("Printed 0 of 2 labels. Printer: no printer in the test").waitFor({ timeout: 20000 });
+        } finally {
+            await browser.close();
+        }
+        expect(errors).toEqual([]);
+    }, 90000);
 
     test("1D barcodes into a batch, the batch into a bag, then cleared", async () => {
         const errors: string[] = [];

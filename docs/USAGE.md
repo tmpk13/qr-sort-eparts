@@ -13,6 +13,14 @@
   the photo of the bag saved last again. "Add by hand" is for a bag with no code that reads: take
   its photo there and fill in what is known. "Scan a photo" reads a picture instead of the camera
   (opening "Add by hand" with it when nothing in it reads); the slider zooms.
+- **A bag's own label**: any record can get a label of its own (Label in its form or in Recent, Print
+  labels for an edit-mode selection, or every bag as it is saved with "Print label" on): its number,
+  what it is, the bag quantity and when it was saved, with a QR code of the number and that time. It is
+  read before any other code in view, and the bag's distributor code is then ignored while the bag stays
+  in view. In Inventory it moves the record into the bag or box being filled (or the batch), with the
+  flags armed; with nothing being filled it says where the bag belongs. In Find it says what the bag is
+  and where it goes, and "This is it" for the part looked for. A label from another database (the same
+  number saved at another time) is refused.
 - **Flags and projects**: every record has flags (buttons for uncounted, unopened and low by default;
   the list is in Settings) and a project, what the parts are for. Under the bag being filled, a flag
   clicked once goes on the next bag saved, twice on every bag, a third time on none; the project field

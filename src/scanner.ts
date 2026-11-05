@@ -1,4 +1,5 @@
 // Camera access, frame decoding in a worker, and the auto-capture rule that fires once per bag.
+import { ITEM_PREFIX, QR_PREFIX } from "./model.ts";
 import { joinLinear, parseIso15434 } from "./parse.ts";
 
 export interface Point {
@@ -324,7 +325,7 @@ export function sleep(ms: number): Promise<void> {
  * the frame has been empty for releaseMs (the bag was taken away) or a different code shows up.
  */
 export class AutoCapture {
-    private held: string | null = null;
+    private held = new Set<string>(); // the code captured last, and codes on the same bag (see alsoHold)
     private candidate: string | null = null;
     private count = 0;
     private lastSeen = 0;
@@ -336,13 +337,13 @@ export class AutoCapture {
         if (code === null) {
             this.candidate = null;
             this.count = 0;
-            if (this.held !== null && now - this.lastSeen > this.releaseMs) {
-                this.held = null;
+            if (this.held.size && now - this.lastSeen > this.releaseMs) {
+                this.held = new Set();
             }
             return null;
         }
         this.lastSeen = now;
-        if (code === this.held) {
+        if (this.held.has(code)) {
             return null;
         }
         if (code === this.candidate) {
@@ -352,7 +353,7 @@ export class AutoCapture {
             this.count = 1;
         }
         if (this.count >= this.settleFrames) {
-            this.held = code;
+            this.held = new Set([code]);
             this.candidate = null;
             this.count = 0;
             return code;
@@ -360,15 +361,25 @@ export class AutoCapture {
         return null;
     }
 
+    /**
+     * Another code on the bag just captured, ignored like it until the bag is taken away: the
+     * distributor's code on a bag whose own label was read, which may read alone in a later frame.
+     */
+    alsoHold(code: string): void {
+        if (this.held.size) {
+            this.held.add(code);
+        }
+    }
+
     /** Forget the held code, so the same bag captures again (after a manual capture, say). */
     reset(): void {
-        this.held = null;
+        this.held = new Set();
         this.candidate = null;
         this.count = 0;
     }
 
     get holding(): string | null {
-        return this.held;
+        return this.held.values().next().value ?? null;
     }
 }
 
@@ -380,13 +391,15 @@ export interface Candidate {
 }
 
 /**
- * Prefer a parts code over one of our own labels, Data Matrix over QR, any 2D code over 1D ones.
- * 1D codes count only together, when their data identifiers name a part.
+ * A bag's own qr-sort label first (it names the very record), then a parts code before a bag or box
+ * label, Data Matrix before QR, any 2D code before 1D ones. 1D codes count only together, when their
+ * data identifiers name a part.
  */
 export function pickCode(dets: Detection[]): Candidate | null {
     const matrix = dets.filter((d) => !isLinear(d));
     if (matrix.length) {
-        const rank = (d: Detection) => (d.text.startsWith("qrsort:") ? 2 : 0) + (d.format === "DataMatrix" ? 0 : 1);
+        const rank = (d: Detection) => (d.text.startsWith(ITEM_PREFIX) ? 0 : d.text.startsWith(QR_PREFIX) ? 3
+            : d.format === "DataMatrix" ? 1 : 2);
         const d = [...matrix].sort((a, b) => rank(a) - rank(b))[0];
         return { key: d.text, text: d.text, dets: [d] };
     }
@@ -397,5 +410,10 @@ export function pickCode(dets: Detection[]): Candidate | null {
     }
     // Keyed by the part, so a frame that reads one more of the label's barcodes is still the same bag.
     const p = parseIso15434(joined)!;
-    return { key: `linear:${p.mpn || p.vendorPn}`, text: joined, dets: linear };
+    return { key: linearKey(p), text: joined, dets: linear };
+}
+
+/** The auto capture's key for a row of 1D barcodes naming this part. */
+export function linearKey(part: { mpn: string; vendorPn: string }): string {
+    return `linear:${part.mpn || part.vendorPn}`;
 }

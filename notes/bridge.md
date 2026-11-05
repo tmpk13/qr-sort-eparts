@@ -22,7 +22,9 @@
 - **Label text**: drawn with the canvas text API then thresholded to black and white. Thresholding
   keeps letters crisp; letting the printer dither anti-aliased gray gives speckled edges. The QR
   code is drawn module by module at a whole number of dots, with a two module quiet zone, the same
-  rule as tprint. "qrsort:bag:7" fits a version 1 symbol.
+  rule as tprint. "qrsort:bag:7" fits a version 1 symbol. A parts bag's own label caps the code at
+  4 dots per module (14.5 mm): uncapped it takes most of a 40x30 label's width, and that label's
+  text (part number, quantity, time) needs the room more than a box label's name does.
 
 ## Status LED
 

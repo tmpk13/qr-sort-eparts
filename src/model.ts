@@ -315,6 +315,41 @@ export function parseQrPayload(text: string): { kind: LabelKind; id: string } | 
     return m ? { kind: m[1] as LabelKind, id: makeId(m[1] as LabelKind, Number(m[2])) } : null;
 }
 
+export const ITEM_PREFIX = "qrsort:item:";
+
+/**
+ * When a record was made, as an item label carries it: "202611052203" (UTC, to the minute). UTC so
+ * the label still matches after the device's time zone changes; the label's text shows local time.
+ */
+export function labelStamp(created: number): string {
+    return new Date(created).toISOString().slice(0, 16).replace(/[-T:]/g, "");
+}
+
+/**
+ * The text printed into a parts bag's own label: its number and when it was made. The number alone is
+ * unique only in this database; with the time, a label from another database (or a number given again
+ * after a restore of an older backup) is told apart instead of moving the wrong record.
+ */
+export function itemPayload(item: Pick<Item, "seq" | "created">): string {
+    return `${ITEM_PREFIX}${item.seq}:${labelStamp(item.created)}`;
+}
+
+export interface ItemLabel {
+    seq: number;
+    stamp: string;
+}
+
+export function parseItemPayload(text: string): ItemLabel | null {
+    const m = /^qrsort:item:(\d+):(\d{12})$/.exec(text.trim());
+    return m ? { seq: Number(m[1]), stamp: m[2] } : null;
+}
+
+/** The record an item label belongs to; "other" when its number is taken here by a record made at another time. */
+export function itemByLabel(items: Item[], label: ItemLabel): Item | "other" | undefined {
+    const item = items.find((i) => i.seq === label.seq);
+    return !item ? undefined : labelStamp(item.created) === label.stamp ? item : "other";
+}
+
 export type Guide =
     | { kind: "here" }
     | { kind: "left" | "right"; steps: number }

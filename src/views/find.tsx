@@ -1,8 +1,9 @@
 // Find: search for an item, bag or box, then follow the camera's directions along the shelf.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ledSteady } from "../led.ts";
-import { display, guide, itemName, itemTag, kindOf, parseQrPayload, placeOfBag, placeOfItem, placeText, search,
-    sortItems, title, type Bag, type Box, type Data, type Hit, type Item, type LabelKind } from "../model.ts";
+import { display, guide, itemByLabel, itemName, itemTag, kindOf, parseItemPayload, parseQrPayload, placeOfBag,
+    placeOfItem, placeText, search, sortItems, title, type Bag, type Box, type Data, type Hit, type Item, type LabelKind }
+    from "../model.ts";
 import { goTo } from "../nav.ts";
 import { FORMATS_LABELS, type Detection } from "../scanner.ts";
 import { useSettings } from "../settings.ts";
@@ -46,8 +47,23 @@ function resolve(hit: Hit | null, data: Data): Target | null {
 }
 
 interface Seen {
-    kind: LabelKind;
-    id: string;
+    kind: LabelKind | "item";
+    id: string; // a bag or box id, or a parts bag's record key; "" for an item label not of this database
+    label: string; // what the label says: "Bag 3", "I-12"
+}
+
+/** What a label in view names: a bag or a box, or a parts bag by its own label. */
+function seenLabel(text: string): Seen | null {
+    const c = parseQrPayload(text);
+    if (c) {
+        return { kind: c.kind, id: c.id, label: title(c.id) };
+    }
+    const own = parseItemPayload(text);
+    if (!own) {
+        return null;
+    }
+    const item = itemByLabel(store.data.items, own);
+    return { kind: "item", id: item && item !== "other" ? item.id : "", label: `I-${own.seq}` };
 }
 
 export interface Guidance {
@@ -60,16 +76,31 @@ export function guidance(seen: Seen | null, target: Target | null): Guidance | n
     if (!seen || !target) {
         return null;
     }
+    if (seen.kind === "item") {
+        const item = store.item(seen.id);
+        if (!item) {
+            return { cls: "wrong", arrow: "none", text: `${seen.label} is not in this database` };
+        }
+        if (item.id === target.item?.id) {
+            return { cls: "here", arrow: "check", text: `This is it: ${target.name}` };
+        }
+        // Another parts bag: the bag or box it is in says where the camera is.
+        const p = placeOfItem(item, store.data);
+        const holder = p.bag ?? p.box;
+        return holder ? guidance({ kind: p.bag ? "bag" : "box", id: holder.id, label: title(holder.id) }, target)
+            : { cls: "wrong", arrow: "none", text: `${itemTag(item)} is in no bag or box; look for ${target.name}` };
+    }
     const seenBag = seen.kind === "bag" ? store.bag(seen.id) ?? null : null;
     const seenBox = seen.kind === "box" ? store.box(seen.id) ?? null : store.box(seenBag?.boxId) ?? null;
     if (seenBag && target.bag && seenBag.id === target.bag.id) {
-        return { cls: "here", arrow: "check", text: `This is it: ${display(seenBag)}` };
+        return { cls: "here", arrow: "check", text: target.item ? `This bag. Look for ${target.name} inside`
+            : `This is it: ${display(seenBag)}` };
     }
     if (seen.kind === "bag" && !seenBag) {
-        return { cls: "wrong", arrow: "none", text: `${title(seen.id)} is not in the database` };
+        return { cls: "wrong", arrow: "none", text: `${seen.label} is not in the database` };
     }
     if (seen.kind === "box" && !seenBox) {
-        return { cls: "wrong", arrow: "none", text: `${title(seen.id)} is not in the database` };
+        return { cls: "wrong", arrow: "none", text: `${seen.label} is not in the database` };
     }
     if (!target.box) {
         return { cls: "", arrow: "none", text: `${target.bag ? display(target.bag) : target.name} is not in any box yet` };
@@ -136,14 +167,17 @@ export function FindView() {
     useEffect(() => () => ledSteady("off"), []);
 
     const onFrame = (dets: Detection[]) => {
-        const labels = dets.map((d) => parseQrPayload(d.text)).filter((l): l is Seen => !!l);
+        const labels = dets.flatMap((d) => seenLabel(d.text) ?? []);
         const now = performance.now();
         if (labels.length) {
             seenAt.current = now;
             const t = targetRef.current;
-            const pick = labels.find((l) => l.kind === "bag" && l.id === t?.bag?.id)
+            // The part itself first, then its bag, then any box (it says which way to go).
+            const pick = labels.find((l) => l.kind === "item" && !!l.id && l.id === t?.item?.id)
+                ?? labels.find((l) => l.kind === "bag" && l.id === t?.bag?.id)
                 ?? labels.find((l) => l.kind === "box") ?? labels[0];
-            setSeen((prev) => (prev && prev.id === pick.id ? prev : pick));
+            setSeen((prev) => (prev && prev.kind === pick.kind && prev.id === pick.id && prev.label === pick.label ? prev
+                : pick));
         } else {
             setSeen((prev) => (prev && now - seenAt.current > 1500 ? null : prev));
         }
@@ -151,6 +185,11 @@ export function FindView() {
 
     const seenBag = seen?.kind === "bag" ? store.bag(seen.id) : undefined;
     const seenBox = seen?.kind === "box" ? store.box(seen.id) : undefined;
+    const seenItem = seen?.kind === "item" ? store.item(seen.id) : undefined;
+    const isTarget = (text: string) => {
+        const l = seenLabel(text);
+        return !!l?.id && (l.id === target?.box?.id || l.id === target?.bag?.id || l.id === target?.item?.id);
+    };
 
     return (
         <div class="stack">
@@ -205,8 +244,7 @@ export function FindView() {
 
             <div class="panel stack find-camera">
                 <CameraPanel active={cameraOn} onToggle={() => setCameraOn((on) => !on)} formats={FORMATS_LABELS}
-                    onFrame={onFrame} highlight={(d) => (parseQrPayload(d.text)?.id === target?.box?.id
-                        || parseQrPayload(d.text)?.id === target?.bag?.id ? "#859900" : "#268bd2")}
+                    onFrame={onFrame} highlight={(d) => (isTarget(d.text) ? "#859900" : "#268bd2")}
                     status={target ? "Point at the box labels on the shelf" : "Point at a bag or box label to see what is in it"}>
                     {g && (
                         <div class={`guide ${g.cls}`}>
@@ -223,9 +261,18 @@ export function FindView() {
                 </div>
             </div>
 
-            {!target && seen && (
+            {!target && seenItem && (
                 <div class="panel">
-                    <h2>{seenBag ? display(seenBag) : seenBox ? display(seenBox) : `${title(seen.id)} is not in the database`}</h2>
+                    <h2>{itemTag(seenItem)} {seenItem.value ? `${seenItem.value} ` : ""}{itemName(seenItem)}</h2>
+                    <p class="hint">{placeText(placeOfItem(seenItem, data))}</p>
+                    <div class="row">
+                        <button class="btn small" onClick={() => goTo("browse", { itemId: seenItem.id })}>Open</button>
+                    </div>
+                </div>
+            )}
+            {!target && seen && !seenItem && (
+                <div class="panel">
+                    <h2>{seenBag ? display(seenBag) : seenBox ? display(seenBox) : `${seen.label} is not in the database`}</h2>
                     {seenBag && <p class="hint">{placeText(placeOfBag(seenBag.id, data))}</p>}
                     {seenBag && <ItemList placeId={seenBag.id} onPick={(id) => goTo("browse", { itemId: id })} />}
                     {seenBox && (
