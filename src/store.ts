@@ -248,6 +248,19 @@ export class Store {
         });
     }
 
+    /** Changes items one by one under the same rules as a save, then refreshes once. */
+    updateItems(ids: string[], change: (item: Item) => Item): Promise<void> {
+        return this.run(async () => {
+            for (const id of ids) {
+                const item = this.item(id);
+                if (item) {
+                    await this.put(change(item));
+                }
+            }
+            await this.refresh();
+        });
+    }
+
     moveBags(ids: string[], boxId: string | null): Promise<void> {
         return this.run(async () => {
             for (const id of ids) {
@@ -492,5 +505,5 @@ export function blankItem(bagId: string | null, batchId: string | null = null): 
     const now = Date.now();
     return { id: crypto.randomUUID(), seq: 0, bagId, boxId: null, batchId, type: "", value: "", name: "", mpn: "", vendorPn: "",
         qty: null, count: null, dateCode: "", lot: "", country: "", notes: "", source: "manual", raw: "", merged: [],
-        flags: [], hasPhoto: false, importKey: "", created: now, updated: now };
+        flags: [], project: "", hasPhoto: false, importKey: "", created: now, updated: now };
 }

@@ -140,7 +140,8 @@ describe("importing into the store", () => {
         await a.saveItem({ ...blankItem(loose.id), raw: "HELLO", created: 1_700_000_000_456 });
         await a.saveItem({ ...blankItem(null, batch.id), mpn: "SN74LVC1G08DBVR", qty: 10 });
         await a.saveItem({ ...blankItem(bag.id), hasPhoto: true }, new Blob(["photo"]));
-        await a.saveItem({ ...blankItem(null), boxId: box.id, mpn: "NE5532", qty: 5 });
+        await a.saveItem({ ...blankItem(null), boxId: box.id, mpn: "NE5532", qty: 5, project: "Synth",
+            flags: ["unopened"] });
 
         const b = await fresh();
         const r = await importTables(b, [{ name: "export.csv", rows: parseCsv(toCsv(a.data)) }], "file:export.csv");
@@ -157,7 +158,8 @@ describe("importing into the store", () => {
         expect(b.itemsIn("bag-2")).toMatchObject([{ raw: "HELLO", flags: [UNIDENTIFIED] }]);
         expect(b.itemsIn("bag-3")).toMatchObject([{ mpn: "SN74LVC1G08DBVR", qty: 10, batchId: null }]);
         // An item outside any bag comes back straight in its box: the export's Bag cell is empty.
-        expect(b.itemsInBox("box-2")).toMatchObject([{ mpn: "NE5532", qty: 5, bagId: null }]);
+        expect(b.itemsInBox("box-2")).toMatchObject([{ mpn: "NE5532", qty: 5, bagId: null, project: "Synth",
+            flags: ["unopened"] }]);
         // Numbers taken from the rows are not handed out again.
         expect((await b.createBox()).id).toBe("box-3");
         expect((await b.createBag()).id).toBe("bag-4");

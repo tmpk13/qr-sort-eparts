@@ -296,6 +296,59 @@ describe.skipIf(!enabled)("app in a browser", () => {
         expect(errors).toEqual([]);
     }, 60000);
 
+    test("flag buttons and a project go on the next scans; records and selections take flags and projects", async () => {
+        const errors: string[] = [];
+        const { browser, page } = await launch(await clip(DK_OLD, "DataMatrix"), errors);
+        try {
+            await loadSample(page, site.url);
+            await page.getByRole("button", { name: "Inventory" }).click();
+            await page.getByRole("button", { name: "unopened" }).click();
+            await page.getByRole("button", { name: "uncounted" }).click();
+            await page.getByRole("button", { name: "uncounted next" }).click();
+            await page.getByRole("button", { name: "uncounted every" }).waitFor();
+            await page.getByLabel("Project for the next bags").fill("Synth");
+            await page.getByRole("button", { name: "Start camera" }).first().click();
+            await page.locator(".camera .flash.ok").waitFor({ timeout: 20000 });
+            await page.getByRole("button", { name: "Stop camera" }).click();
+            const row = page.locator(".list").last().locator("li").filter({ hasText: "I-4" });
+            expect(await row.locator(".flag").allTextContents()).toEqual(["unopened", "uncounted"]);
+            expect(await row.textContent()).toContain("for Synth");
+            // The next-bag flag is spent; the every-bag one stays armed.
+            await page.getByRole("button", { name: "unopened", exact: true }).waitFor();
+            await page.getByRole("button", { name: "uncounted every" }).waitFor();
+            await shot(page, "flags");
+
+            await page.getByRole("button", { name: "Browse", exact: true }).click();
+            await page.getByRole("button", { name: "Edit mode" }).click();
+            const list = page.locator(".edit-list");
+            await list.locator("li.item").filter({ hasText: "I-1 " }).click();
+            await list.locator("li.item").filter({ hasText: "I-2 " }).click();
+            const bar = page.locator(".selection-bar");
+            await bar.getByRole("button", { name: "low" }).click();
+            await page.getByText("Flagged 2 items: low").waitFor();
+            await bar.getByLabel("Project for the selected items").fill("Lab");
+            await bar.getByRole("button", { name: "Set project" }).click();
+            await page.getByText("2 items are for Lab").waitFor();
+            expect(await bar.getByRole("button", { name: "low" }).getAttribute("aria-pressed")).toBe("true");
+            await list.locator("li.item").filter({ hasText: "I-1 " }).getByRole("button", { name: "Open" }).click();
+            const modal = page.locator(".modal");
+            expect(await modal.getByLabel("Project").inputValue()).toBe("Lab");
+            expect(await modal.getByRole("button", { name: "low" }).getAttribute("aria-pressed")).toBe("true");
+            // A flag taken off in the record itself.
+            await modal.getByRole("button", { name: "low" }).click();
+            await modal.getByRole("button", { name: "Save" }).click();
+            await page.getByRole("button", { name: "Find" }).click();
+            await page.getByPlaceholder(/Part number/).fill("lab");
+            expect(await page.locator(".list li.clickable .title").allTextContents()).toEqual(["I-1 10k RC0805FR-0710KL",
+                "I-2 1k RC0805FR-071KL"]);
+            await page.getByPlaceholder(/Part number/).fill("low");
+            expect(await page.locator(".list li.clickable .title").allTextContents()).toEqual(["I-2 1k RC0805FR-071KL"]);
+        } finally {
+            await browser.close();
+        }
+        expect(errors).toEqual([]);
+    }, 60000);
+
     test("1D barcodes into a batch, the batch into a bag, then cleared", async () => {
         const errors: string[] = [];
         const { browser, page } = await launch(await clip("1PGRM188R71H104KA93D", "Code128", 2), errors);
@@ -417,8 +470,8 @@ describe.skipIf(!enabled)("app in a browser", () => {
             expect(lines[0]).toStartWith("id,type,value,name,mpn,vendor_pn,bag_qty,count,");
             expect(lines).toHaveLength(6);
             expect(csv).toContain("I-1,resistor,10k,,RC0805FR-0710KL,");
-            expect(csv).toContain("I-4,,,,,,,,,,,unknown,unidentified,Bag 2: Ceramic caps,Box 1: Passives,");
-            expect(csv).toContain("I-5,,,Mystery caps,,,,,,,,manual,,Bag 2: Ceramic caps,Box 1: Passives,");
+            expect(csv).toContain("I-4,,,,,,,,,,,unknown,unidentified,,Bag 2: Ceramic caps,Box 1: Passives,");
+            expect(csv).toContain("I-5,,,Mystery caps,,,,,,,,manual,,,Bag 2: Ceramic caps,Box 1: Passives,");
 
             // One box on its own: everything is in Box 1 by now, in Bag 2.
             const boxDownload = page.waitForEvent("download");

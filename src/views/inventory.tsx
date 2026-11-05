@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readMarkerCount } from "../marker.ts";
 import { batchTitle, display, hasIdentity, itemName, itemTag, isUnidentified, parseQrPayload, placeFields, placeOfItem,
-    placeText, title, UNIDENTIFIED, unidentifiedKind, type Item, type LabelKind, type Unidentified } from "../model.ts";
+    placeText, title, UNIDENTIFIED, unidentifiedKind, forScan, type Item, type LabelKind, type Unidentified }
+    from "../model.ts";
 import { goTo } from "../nav.ts";
 import { ledFlash, ledSteady } from "../led.ts";
 import { readText, warmUp } from "../ocr.ts";
@@ -11,7 +12,7 @@ import { AutoCapture, FORMATS_PARTS, pickCode, type Camera, type Decoder, type D
 import { settings, useSettings, type Settings } from "../settings.ts";
 import { blankItem, store, useData, type SaveResult } from "../store.ts";
 import { valueFromDescription, valueFromPartNumber } from "../value.ts";
-import { BlobImage, CameraPanel, ItemForm, ItemTitle, PlaceSelect, QtyBadge, Thumb, Toggle, toast, waitingClass,
+import { BlobImage, CameraPanel, ItemForm, ItemTitle, PlaceSelect, QtyBadge, Thumb, Toggle, toast, val, waitingClass,
     type Flash } from "../ui.tsx";
 
 /** Where a scan goes: a bag, a box directly, or a batch. */
@@ -48,7 +49,47 @@ export function itemFromParsed(parsed: Parsed, target: Target, s: Settings): Ite
     }
     item.type = s.typeHints[familyKey(parsed.mpn)] ?? guessType(parsed.mpn);
     item.value = valueFromPartNumber(parsed.mpn) || valueFromDescription(parsed.fields.desc ?? "");
-    return item;
+    return forScan(item, s);
+}
+
+/** The flags armed for the next bag only, once a bag has been saved with them. */
+function spendOnce(): void {
+    const armed = settings.value.scanFlags;
+    if (Object.values(armed).includes("once")) {
+        settings.set({ scanFlags: Object.fromEntries(Object.entries(armed).filter(([, m]) => m === "every")) });
+    }
+}
+
+/** Flag buttons for the bags saved next, each click going off, next bag only, every bag; and their project. */
+function ScanFlags() {
+    const [s, setS] = useSettings();
+    const cycle = (f: string) => {
+        const next = { ...s.scanFlags };
+        const mode = next[f];
+        if (!mode) {
+            next[f] = "once";
+        } else if (mode === "once") {
+            next[f] = "every";
+        } else {
+            delete next[f];
+        }
+        setS({ scanFlags: next });
+    };
+    return (
+        <div class="row">
+            {s.flagButtons.map((f) => {
+                const mode = s.scanFlags[f];
+                return (
+                    <button type="button" class={`chip${mode ? ` ${mode}` : ""}`} onClick={() => cycle(f)}
+                        title="Click: the next bag only; again: every bag; again: off">
+                        {f}{mode && <> <small>{mode === "once" ? "next" : "every"}</small></>}
+                    </button>
+                );
+            })}
+            <input style="flex:1;min-width:8rem;width:auto" list="qr-sort-projects" value={s.scanProject}
+                placeholder="Project" aria-label="Project for the next bags" onInput={(e) => setS({ scanProject: val(e) })} />
+        </div>
+    );
 }
 
 /** What a record not saved yet would be flagged as: nothing says what it is, and it has a code or not. */
@@ -216,6 +257,9 @@ export function InventoryView() {
             const { item, shot, keepShot } = await make();
             if (settings.value.autoSave) {
                 const r = await store.saveItem(item, keepShot ? shot : null);
+                if (!r.rescan) {
+                    spendOnce();
+                }
                 const o = outcome(r);
                 show(o);
                 toast(o.text, isUnidentified(r.item) ? "info" : "ok");
@@ -387,7 +431,7 @@ export function InventoryView() {
     /** Opens the form for adding a bag by hand, with a photo when one is given. */
     async function addByHand(shot: Blob | null): Promise<void> {
         const t = await target();
-        const item = blankItem(t.bagId, t.batchId);
+        const item = forScan({ ...blankItem(t.bagId, t.batchId), boxId: t.boxId }, settings.value);
         setDraft(item);
         setPhoto(shot);
         if (shot) {
@@ -448,6 +492,9 @@ export function InventoryView() {
             setS({ typeHints: { ...s.typeHints, [key]: draft.type } });
         }
         const r = await store.saveItem(draft, photo);
+        if (!r.rescan) {
+            spendOnce();
+        }
         const o = outcome(r);
         show(o);
         toast(o.text, isUnidentified(r.item) ? "info" : "ok");
@@ -584,13 +631,15 @@ export function InventoryView() {
                         onChange={(id) => setS({ currentPlaceId: id })} />
                     <button class="btn" onClick={newBag}>New bag</button>
                 </div>
+                <ScanFlags />
                 <p class="hint">
                     {s.batchMode ? "The bag above is where label scans point; items go into the batch. "
                         : place.bag ? `${placeText(place)}. `
                             : place.box ? `Straight into ${placeText(place)}, outside any bag. `
                                 : "Items saved without a bag or box can be moved later under Browse. "}
                     Scanning a bag label switches to that bag; scanning a box label puts the bag being filled in that
-                    box, or, with no bag being filled, fills the box itself.
+                    box, or, with no bag being filled, fills the box itself. A flag clicked once goes on the next bag
+                    saved, twice on every bag, a third time on none; the project goes on every bag.
                 </p>
             </div>
 
@@ -651,7 +700,8 @@ export function InventoryView() {
                                 <div class="grow">
                                     <ItemTitle item={item} />
                                     <div class="small muted">
-                                        {[item.type, item.vendorPn, whereText(item)].filter(Boolean).join(" / ")}
+                                        {[item.type, item.vendorPn, item.project && `for ${item.project}`, whereText(item)]
+                                            .filter(Boolean).join(" / ")}
                                     </div>
                                 </div>
                                 <QtyBadge item={item} />

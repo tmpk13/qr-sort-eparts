@@ -3,8 +3,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { canvasPng, renderLabel } from "./label.ts";
-import { display, isUnidentified, itemName, itemTag, placeFields, placeIdOf, qrPayload, title, unidentifiedKind,
-    type Item } from "./model.ts";
+import { display, isUnidentified, itemName, itemTag, placeFields, placeIdOf, projectsOf, qrPayload, title,
+    UNIDENTIFIED, unidentifiedKind, withFlag, type Item } from "./model.ts";
 import { TYPES } from "./parse.ts";
 import { downloadBlob, nativeApp, printPng, printerInfo, type PrinterInfo } from "./printer.ts";
 import { Camera, Decoder, DIGITAL_ZOOM, Scanner, type Detection, type FrameInfo, type ZoomRange } from "./scanner.ts";
@@ -391,6 +391,27 @@ export function PlaceSelect(p: { value: string | null; onChange: (placeId: strin
     );
 }
 
+// ---- flags and projects ----
+/** The project names in use, offered by every project field (list="qr-sort-projects"). */
+export function ProjectList() {
+    const data = useData();
+    return <datalist id="qr-sort-projects">{projectsOf(data.items).map((x) => <option value={x} />)}</datalist>;
+}
+
+/** The flag buttons from Settings and any other flag the record has, each one toggling it. */
+export function FlagToggles(p: { flags: string[]; onChange: (flags: string[]) => void }) {
+    const [s] = useSettings();
+    const own = p.flags.filter((f) => f !== UNIDENTIFIED);
+    return (
+        <div class="row">
+            {[...new Set([...s.flagButtons, ...own])].map((f) => (
+                <button type="button" class={`chip${own.includes(f) ? " on" : ""}`} aria-pressed={own.includes(f)}
+                    onClick={() => p.onChange(withFlag(p.flags, f, !own.includes(f)))}>{f}</button>
+            ))}
+        </div>
+    );
+}
+
 // ---- items ----
 export function ItemForm(p: { item: Item; onChange: (i: Item) => void; place?: boolean }) {
     const set = (patch: Partial<Item>) => p.onChange({ ...p.item, ...patch });
@@ -437,12 +458,20 @@ export function ItemForm(p: { item: Item; onChange: (i: Item) => void; place?: b
             <Field label="Country">
                 <input value={p.item.country} onInput={(e) => set({ country: val(e) })} />
             </Field>
+            <Field label="Project">
+                <input list="qr-sort-projects" value={p.item.project} placeholder="What it is for"
+                    onInput={(e) => set({ project: val(e) })} />
+            </Field>
             {p.place && (
                 <Field label="Bag or box">
                     <PlaceSelect value={placeIdOf(p.item)} none="(no bag or box)" label="Bag or box"
                         onChange={(id) => set(placeFields(id))} />
                 </Field>
             )}
+            <div class="field wide">
+                <span>Flags</span>
+                <FlagToggles flags={p.item.flags} onChange={(flags) => set({ flags })} />
+            </div>
             <Field label="Notes" wide>
                 <textarea rows={2} value={p.item.notes} onInput={(e) => set({ notes: val(e) })} />
             </Field>
@@ -503,6 +532,7 @@ export function ItemTitle(p: { item: Item }) {
             {p.item.value && <><span class="value">{p.item.value}</span>{" "}</>}
             {itemName(p.item)}
             {isUnidentified(p.item) && <> <span class={`flag ${kind === "code" ? "flag-code" : "flag-photo"}`}>unidentified</span></>}
+            {p.item.flags.filter((f) => f !== UNIDENTIFIED).map((f) => <> <span class="flag">{f}</span></>)}
         </div>
     );
 }

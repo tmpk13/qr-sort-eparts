@@ -265,7 +265,10 @@ export function ItemList(p: { placeId: string; onPick?: (id: string) => void; fo
                     <Thumb item={item} />
                     <div class="grow">
                         <ItemTitle item={item} />
-                        <div class="small muted">{[item.type, item.vendorPn, item.dateCode].filter(Boolean).join(" / ")}</div>
+                        <div class="small muted">
+                            {[item.type, item.vendorPn, item.dateCode, item.project && `for ${item.project}`].filter(Boolean)
+                                .join(" / ")}
+                        </div>
                     </div>
                     <QtyBadge item={item} />
                 </li>

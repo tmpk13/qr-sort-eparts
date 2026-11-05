@@ -495,7 +495,7 @@ input:focus, select:focus, textarea:focus {
     font-weight: 700;
 }
 
-/* The unidentified flag spelled out, in its record's color. */
+/* A record's flags spelled out; unidentified in its record's color. */
 .flag {
     display: inline-block;
     padding: 0 0.45em;
@@ -504,6 +504,7 @@ input:focus, select:focus, textarea:focus {
     font-size: 0.75em;
     font-weight: 600;
     vertical-align: middle;
+    color: var(--cyan);
 }
 
 .flag-code {
@@ -512,6 +513,37 @@ input:focus, select:focus, textarea:focus {
 
 .flag-photo {
     color: var(--violet);
+}
+
+/* Flag buttons: on, armed for the next bag only (dashed), or for every bag; partly set across a selection. */
+.chip {
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--fg-strong);
+    background: var(--bg);
+    border: 0.0625rem solid var(--muted);
+    border-radius: 1em;
+    padding: 0.25em 0.8em;
+    min-height: 2rem;
+    cursor: pointer;
+}
+
+.chip.on,
+.chip.every {
+    background: var(--cyan);
+    border-color: var(--cyan);
+    color: var(--base3);
+}
+
+.chip.once,
+.chip.some {
+    border: 0.125rem dashed var(--cyan);
+    color: var(--cyan);
+}
+
+.chip small {
+    font-weight: 400;
 }
 
 /* A box's parts in one list, below its bags; the items sitting in the box outside any bag. */

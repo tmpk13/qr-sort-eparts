@@ -13,6 +13,11 @@
   the photo of the bag saved last again. "Add by hand" is for a bag with no code that reads: take
   its photo there and fill in what is known. "Scan a photo" reads a picture instead of the camera
   (opening "Add by hand" with it when nothing in it reads); the slider zooms.
+- **Flags and projects**: every record has flags (buttons for uncounted, unopened and low by default;
+  the list is in Settings) and a project, what the parts are for. Under the bag being filled, a flag
+  clicked once goes on the next bag saved, twice on every bag, a third time on none; the project field
+  there goes on every bag saved. A record's own form and an edit-mode selection set them too. Both are
+  searchable and in the CSV.
 - **One record per bag**: every bag scanned is a record of its own, even for a part already in the
   box; the same label scanned twice in a box is counted once. Items show a short id (`I-12`) and
   their value (`10k`, `100nF`), read from common resistor and capacitor part numbers and editable.
@@ -42,8 +47,8 @@
   ("Bag 3", "Bag 3: Resistors" or a name), made when missing, else in a bag named after their file. A
   row naming a box with its Bag cell empty goes straight into the box; without a Bag column, it goes in
   the file's bag in that box. Importing again adds only new rows.
-- **Settings**: the toggles, text confidence, the marker color, the status LED, the bridge URL and
-  label size, the camera, imports, backups, CSV.
+- **Settings**: the toggles, text confidence, the flag buttons, the marker color, the status LED, the
+  bridge URL and label size, the camera, imports, backups, CSV.
 
 ## Phone app (Android)
 

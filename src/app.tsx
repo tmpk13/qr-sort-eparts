@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { onNavigate, TABS, type Tab } from "./nav.ts";
-import { Toasts } from "./ui.tsx";
+import { ProjectList, Toasts } from "./ui.tsx";
 import { BrowseView } from "./views/browse.tsx";
 import { FindView } from "./views/find.tsx";
 import { InventoryView } from "./views/inventory.tsx";
@@ -33,6 +33,7 @@ export function App() {
                 {tab === "settings" && <SettingsView />}
             </main>
             <Toasts />
+            <ProjectList />
         </div>
     );
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { display, findRescan, guide, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseQrPayload,
+import { display, findRescan, forScan, guide, hasIdentity, isUnidentified, itemName, itemTag, normalizeItem, parseFlags,
+    parseQrPayload, projectsOf, withFlag,
     itemsUnder, placeFields, placeIdOf, placeOfBag, placeOfItem, placeText, qrPayload, scopeOf, search, sortItems, title,
     UNIDENTIFIED, unidentifiedKind, type Box, type Data, type Item } from "../src/model.ts";
 
@@ -173,6 +174,24 @@ describe("records, flags and order", () => {
         ];
         expect(sortItems(list, "scanned").map((i) => i.id)).toEqual(["ic", "r10k", "c", "r1k", "none", "r", "own", "r470"]);
         expect(sortItems(list, "type").map((i) => i.id)).toEqual(["r470", "r1k", "r10k", "r", "c", "ic", "own", "none"]);
+    });
+
+    test("flags typed as a list, toggled one at a time, and armed for scans with a project", () => {
+        expect(parseFlags("uncounted, Unopened;low  unopened unidentified")).toEqual(["uncounted", "unopened", "low"]);
+        expect(parseFlags(" ")).toEqual([]);
+        expect(withFlag(["a"], "b", true)).toEqual(["a", "b"]);
+        expect(withFlag(["a", "b"], "b", true)).toEqual(["a", "b"]);
+        expect(withFlag(["a", "b"], "a", false)).toEqual(["b"]);
+        const scanned = forScan(item({ id: "a", flags: [UNIDENTIFIED] }),
+            { scanFlags: { unopened: "once", low: "every" }, scanProject: " Synth " });
+        expect(scanned).toMatchObject({ flags: [UNIDENTIFIED, "unopened", "low"], project: "Synth" });
+        expect(forScan(item({ id: "a", project: "Own" }), { scanFlags: {}, scanProject: "Synth" }).project).toBe("Own");
+        expect(projectsOf([item({ id: "a", project: "b" }), item({ id: "c", project: " a " }), item({ id: "d" }),
+            item({ id: "e", project: "b" })])).toEqual(["a", "b"]);
+        const tagged = { ...data, items: [...data.items, item({ id: "p", seq: 9, mpn: "TL072", project: "Synth",
+            flags: ["unopened"] })] };
+        expect(search("synth", tagged).map((h) => h.id)).toEqual(["p"]);
+        expect(search("unopened", tagged).map((h) => h.id)).toEqual(["p"]);
     });
 
     test("ids, names and search", () => {

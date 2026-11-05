@@ -2,7 +2,7 @@
 import { batchTitle, display, itemTag, placeOfItem, printable, type Data, type Item } from "./model.ts";
 
 export const CSV_COLUMNS = ["id", "type", "value", "name", "mpn", "vendor_pn", "bag_qty", "count", "date_code", "lot",
-    "country", "source", "flags", "bag", "box", "shelf", "position", "batch", "notes", "code", "created"];
+    "country", "source", "flags", "project", "bag", "box", "shelf", "position", "batch", "notes", "code", "created"];
 
 export function csvCell(v: string | number | null | undefined): string {
     let s = v == null ? "" : String(v);
@@ -29,7 +29,8 @@ export function toCsv(data: Data, items: Item[] = data.items): string {
             p.box ? "0" : "1", display(p.box), p.bag ? "0" : "1", display(p.bag), String(item.seq).padStart(8, "0")]
             .join("\t");
         const cells = [itemTag(item), item.type, item.value, item.name, item.mpn, item.vendorPn, item.qty, item.count,
-            item.dateCode, item.lot, item.country, item.source, item.flags.join(" "), display(p.bag), display(p.box),
+            item.dateCode, item.lot, item.country, item.source, item.flags.join(" "), item.project, display(p.bag),
+            display(p.box),
             display(p.shelf),
             p.box?.position ?? null, batch ? batchTitle(batch) : "", item.notes, printable(item.raw),
             item.created ? new Date(item.created).toISOString() : ""];

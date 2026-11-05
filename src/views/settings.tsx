@@ -1,6 +1,7 @@
 // Settings: scanning defaults, the marker count, the print bridge, label size, camera choice, imports
 // and backups.
 import { useState } from "preact/hooks";
+import { parseFlags } from "../model.ts";
 import { fileStamp } from "../csv.ts";
 import { bridgeUrl, downloadBlob, nativeApp, printerInfo, type PrinterInfo } from "../printer.ts";
 import { DEFAULTS, useSettings } from "../settings.ts";
@@ -11,6 +12,24 @@ import { valueFromPartNumber } from "../value.ts";
 import { exportCsv } from "./browse.tsx";
 import { ImportPanel } from "./import.tsx";
 import { MarkerPanel } from "./marker.tsx";
+
+/** The flags offered as buttons, typed as a list and taken when the field is left. */
+function FlagButtonsField() {
+    const [s, setS] = useSettings();
+    const [text, setText] = useState(s.flagButtons.join(", "));
+    const commit = (value: string) => {
+        const flags = parseFlags(value);
+        // A flag no longer offered is no longer armed either.
+        setS({ flagButtons: flags, scanFlags: Object.fromEntries(Object.entries(s.scanFlags).filter(([f]) => flags.includes(f))) });
+        setText(flags.join(", "));
+    };
+    return (
+        <Field label="Flag buttons, for scans and records">
+            <input value={text} placeholder="uncounted, unopened, low" onInput={(e) => setText(val(e))}
+                onChange={(e) => commit(val(e))} />
+        </Field>
+    );
+}
 
 export function SettingsView() {
     const [s, setS] = useSettings();
@@ -125,6 +144,7 @@ export function SettingsView() {
                             onInput={(e) => setS({ ocrConfidence: Number(val(e)) })} />
                     </Field>
                 )}
+                <FlagButtonsField />
                 <p class="hint">
                     Codes in view count when they name a part: Data Matrix, QR and PDF417 codes, or rows of 1D
                     barcodes with data identifiers (1P, Q, ...). A code without a part number is saved where it

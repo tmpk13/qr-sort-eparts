@@ -266,6 +266,19 @@ describe("deleting and renaming many things", () => {
     });
 });
 
+describe("changing many items", () => {
+    test("each goes through the save rules: a name identifies, flags and project change", async () => {
+        const s = await fresh();
+        const a = (await s.saveItem(part(null, { mpn: "A", flags: ["low"] }))).item;
+        const u = (await s.saveItem({ ...blankItem(null), source: "unknown", raw: "junk" })).item;
+        await s.updateItems([a.id, u.id, "gone"], (i) => ({ ...i, project: "Synth", flags: [...i.flags, "unopened"] }));
+        expect(s.item(a.id)).toMatchObject({ project: "Synth", flags: ["low", "unopened"] });
+        expect(s.item(u.id)).toMatchObject({ project: "Synth", flags: [UNIDENTIFIED, "unopened"] });
+        await s.updateItems([u.id], (i) => ({ ...i, name: "Mystery" }));
+        expect(s.item(u.id)?.flags).toEqual(["unopened"]);
+    });
+});
+
 describe("items directly in a box", () => {
     test("they sit in the box, move between bags and boxes, count once per box, and stay when it goes", async () => {
         const s = await fresh();

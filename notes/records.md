@@ -55,6 +55,14 @@ stateDiagram-v2
     Photo --> Item: part number or name
 ```
 
+## Flags and projects
+
+- **Flags are single words**: lower case, split on spaces, commas and semicolons (`parseFlags`), since
+  the CSV joins them with spaces and the import splits them back. "unidentified" is never a button:
+  the store sets and clears it. A flag armed for the next bag only is spent when a record is saved,
+  not on a rescan ("already counted") and not on a draft that is discarded. The armed flags and the
+  project for new bags live in settings, so they survive a reload like batch mode does.
+
 ## Values and sorting
 
 - **Values**: none of the bag codes carry the component value, so it is read from the part number

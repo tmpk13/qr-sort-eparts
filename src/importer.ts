@@ -1,7 +1,7 @@
 // Parts lists into items: CSV files and Google Sheets, read from this computer or fetched from the
 // Drive script, matched to item fields by their column headings and filed into bags, boxes and
 // shelves by name or number.
-import { KIND_TITLE, makeId, type Item, type Kind } from "./model.ts";
+import { KIND_TITLE, makeId, parseFlags, type Item, type Kind } from "./model.ts";
 import { familyKey, guessType, TYPES } from "./parse.ts";
 import type { Store } from "./store.ts";
 import { valueFromPartNumber } from "./value.ts";
@@ -107,7 +107,7 @@ function clean(cell: unknown): string {
 }
 
 type Column = "mpn" | "vendorPn" | "name" | "type" | "value" | "qty" | "count" | "dateCode" | "lot" | "country"
-    | "source" | "flags" | "notes" | "code" | "created" | "bag" | "box" | "shelf";
+    | "source" | "flags" | "project" | "notes" | "code" | "created" | "bag" | "box" | "shelf";
 
 /** A heading as compared: lower case letters and digits, "#" read as "no" ("Mfr. #" is "mfrno"). */
 export function headingKey(h: string): string {
@@ -134,6 +134,7 @@ const HEADINGS: [Column, string[]][] = [
     ["country", ["country", "countryoforigin", "coo"]],
     ["source", ["source"]],
     ["flags", ["flags", "flag", "tags"]],
+    ["project", ["project", "projectname", "job"]],
     ["notes", ["notes", "note", "comments", "comment", "remarks"]],
     ["code", ["code", "barcode"]],
     ["created", ["created", "dateadded", "added"]],
@@ -254,7 +255,8 @@ export function tableRows(t: Table, hints: Record<string, string> = {}, now = Da
             value: cell("value") || valueFromPartNumber(mpn),
             dateCode: cell("dateCode"), lot: cell("lot"), country: cell("country"),
             source: cell("source") || vendor || "import",
-            flags: cell("flags").toLowerCase().split(/[\s,;]+/).filter(Boolean),
+            flags: parseFlags(cell("flags")),
+            project: cell("project"),
             notes: [cell("notes"), ...extra.map(([i, h]) => (cells[i] ? `${h}: ${cells[i]}` : ""))]
                 .filter(Boolean).join("; "),
             created: Number.isFinite(created) ? created : now,

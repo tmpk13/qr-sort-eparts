@@ -52,7 +52,8 @@ export interface Item {
     source: string;
     raw: string; // the decoded code, verbatim
     merged: string[]; // raw codes of later bags that older versions summed into this record
-    flags: string[]; // markers on the record, such as UNIDENTIFIED
+    flags: string[]; // markers on the record: UNIDENTIFIED, and the user's own ("unopened", "uncounted")
+    project: string; // what the parts are for; "" when nothing says
     importKey: string; // on records imported from a parts list: the same row imported again has the same key
     hasPhoto: boolean;
     created: number;
@@ -135,6 +136,33 @@ export function unidentifiedKind(item: Pick<Item, "flags" | "raw">): Unidentifie
     return !isUnidentified(item) ? null : item.raw ? "code" : "photo";
 }
 
+/**
+ * Flags typed as a list ("uncounted, Unopened low"): lower case, each once, split on spaces, commas
+ * and semicolons (so a CSV cell of flags reads back), unidentified left out since the store sets it.
+ */
+export function parseFlags(text: string): string[] {
+    return [...new Set(text.toLowerCase().split(/[\s,;]+/).filter((f) => f && f !== UNIDENTIFIED))];
+}
+
+/** The flags with one flag added or taken away. */
+export function withFlag(flags: string[], flag: string, on: boolean): string[] {
+    return on ? (flags.includes(flag) ? flags : [...flags, flag]) : flags.filter((f) => f !== flag);
+}
+
+/**
+ * A new record with the flags armed on the flag buttons (for the next bag or every bag) and the
+ * project the next bags are for, unless it names one itself.
+ */
+export function forScan(item: Item, armed: { scanFlags: Record<string, string>; scanProject: string }): Item {
+    const flags = Object.keys(armed.scanFlags).reduce((all, f) => withFlag(all, f, true), item.flags);
+    return { ...item, flags, project: item.project || armed.scanProject.trim() };
+}
+
+/** Every project named on an item, sorted. */
+export function projectsOf(items: Pick<Item, "project">[]): string[] {
+    return [...new Set(items.map((i) => i.project.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
 /** What identifies a record by hand: a part number or a name. */
 export function hasIdentity(item: Pick<Item, "mpn" | "vendorPn" | "name">): boolean {
     return !!(item.mpn.trim() || item.vendorPn.trim() || item.name.trim());
@@ -159,7 +187,7 @@ export function normalizeItem(x: Partial<Item> & { id: string }): Item {
     return {
         seq: 0, bagId: null, boxId: null, batchId: null, type: "", name: "", mpn: "", vendorPn: "", qty: null,
         dateCode: "", lot: "", country: "", notes: "", source: "manual", raw: "", hasPhoto: false, importKey: "",
-        created: 0, updated: 0, ...x,
+        project: "", created: 0, updated: 0, ...x,
         count: x.count === undefined ? x.qty ?? null : x.count,
         merged: x.merged ?? [],
         // A record from before values were kept gets one read from its part number, once.
@@ -344,7 +372,7 @@ export function search(query: string, data: Data, limit = 50): Hit[] {
         const place = placeOfItem(item, data);
         const kind = unidentifiedKind(item);
         consider("item", item.id, `${item.mpn} ${item.name} ${itemTag(item)} ${item.value}`,
-            [item.vendorPn, item.type, item.notes, item.lot, item.dateCode, display(place.bag), display(place.box),
+            [item.vendorPn, item.type, item.notes, item.lot, item.dateCode, item.project, display(place.bag), display(place.box),
                 ...item.flags, kind === "photo" ? "photo no code" : kind === "code" ? printable(item.raw) : ""].join(" "));
     }
     for (const bag of data.bags) {

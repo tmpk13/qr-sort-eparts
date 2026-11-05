@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fileStamp, toCsv } from "../csv.ts";
 import { readMarkerCount } from "../marker.ts";
 import { batchTitle, display, isUnidentified, itemName, itemTag, itemsUnder, kindOf, placeOfItem, printable, sortItems,
-    title, unidentifiedKind, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
+    title, UNIDENTIFIED, unidentifiedKind, withFlag, type Bag, type Batch, type Box, type Data, type Item, type ItemOrder, type Kind, type Shelf }
     from "../model.ts";
 import { takeFocus } from "../nav.ts";
 import { editRows, selectRows, type Row, type RowKind } from "../selection.ts";
@@ -264,6 +264,7 @@ function Items(p: { items: Item[]; a: Actions; showPlace?: boolean }) {
                             <div class="small muted">
                                 {display(store.bag(item.bagId)) || display(store.box(item.boxId))
                                     || (item.batchId ? title(item.batchId) : "not in a bag or box")}
+                                {item.project && ` / for ${item.project}`}
                             </div>
                         )}
                     </div>
@@ -305,6 +306,43 @@ function clearOfBar(rowId: string, bar: HTMLElement | null): void {
     if (hidden > 0) {
         window.scrollBy(0, hidden);
     }
+}
+
+/** Flags and a project for the items selected: a flag that all of them have comes off, else it goes on all. */
+function SelectedItems(p: { ids: string[] }) {
+    const [s] = useSettings();
+    const [project, setProject] = useState("");
+    const items = p.ids.flatMap((id) => store.item(id) ?? []);
+    const flags = [...new Set([...s.flagButtons, ...items.flatMap((i) => i.flags).filter((f) => f !== UNIDENTIFIED)])];
+    const toggle = async (f: string) => {
+        const on = !items.every((i) => i.flags.includes(f));
+        await store.updateItems(p.ids, (i) => ({ ...i, flags: withFlag(i.flags, f, on) }));
+        toast(`${on ? "Flagged" : "Took the flag off"} ${items.length} items: ${f}`, "ok");
+    };
+    const setAll = async () => {
+        await store.updateItems(p.ids, (i) => ({ ...i, project: project.trim() }));
+        toast(`${items.length} items ${project.trim() ? `are for ${project.trim()}` : "are for no project"}`, "ok");
+    };
+    return (
+        <>
+            <div class="row">
+                <span>Flags</span>
+                {flags.map((f) => {
+                    const n = items.filter((i) => i.flags.includes(f)).length;
+                    return (
+                        <button type="button" class={`chip${n === items.length ? " on" : n ? " some" : ""}`}
+                            aria-pressed={n === items.length} onClick={() => toggle(f)}>{f}</button>
+                    );
+                })}
+            </div>
+            <div class="row">
+                <span>Project</span>
+                <input class="grow-input" list="qr-sort-projects" value={project} placeholder="What they are for"
+                    aria-label="Project for the selected items" onInput={(e) => setProject(val(e))} />
+                <button class="btn" onClick={setAll}>Set project</button>
+            </div>
+        </>
+    );
 }
 
 /** A new name for the one thing selected; keyed by it, so the field starts with its name before any typing. */
@@ -421,6 +459,7 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
                             <button class="btn primary" onClick={moveItems}>Move items</button>
                         </div>
                     )}
+                    {items.length > 0 && <SelectedItems ids={items} />}
                     {bags.length > 0 && (
                         <div class="row">
                             <span>{bags.length} bags to</span>
