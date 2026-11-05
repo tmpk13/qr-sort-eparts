@@ -57,6 +57,12 @@ gantt
   printed label, so a colored marker is needed. The digit read shares the text reader's worker:
   tesseract.js applies parameters given to `recognize` for that job only.
 
+- **No automatic turning**: a count written sideways is read after the user turns the photo upright
+  in the editor, not by trying the other orientations. Trying both quarter turns always includes an
+  upside-down one, and upside down Tesseract reads digits confidently wrong (6 and 9 swap, 18 becomes
+  81), which a confidence threshold cannot catch. The editor reads its edited picture without saving
+  it, so a photo need not stay turned or cropped just to read the count.
+
 ## 1D barcodes and DigiKey references
 
 - **1D barcodes**: only data-identifier fields count (1P, 30P, P, Q, 9D, 1T, 4L, K..., 1V), joined

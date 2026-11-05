@@ -511,8 +511,8 @@ export function ItemForm(p: { item: Item; onChange: (i: Item) => void; place?: b
     );
 }
 
-/** Object URL for an item's stored photo, revoked on unmount. */
-export function usePhotoUrl(itemId: string | null, enabled: boolean): string | null {
+/** Object URL for an item's stored photo, revoked on unmount; read again when `version` changes (a new photo). */
+export function usePhotoUrl(itemId: string | null, enabled: boolean, version = 0): string | null {
     const [url, setUrl] = useState<string | null>(null);
     useEffect(() => {
         if (!itemId || !enabled) {
@@ -531,7 +531,7 @@ export function usePhotoUrl(itemId: string | null, enabled: boolean): string | n
                 URL.revokeObjectURL(u);
             }
         };
-    }, [itemId, enabled]);
+    }, [itemId, enabled, version]);
     return url;
 }
 
@@ -570,7 +570,7 @@ export function ItemTitle(p: { item: Item }) {
 }
 
 export function Thumb(p: { item: Item }) {
-    const url = usePhotoUrl(p.item.id, p.item.hasPhoto);
+    const url = usePhotoUrl(p.item.id, p.item.hasPhoto, p.item.updated);
     return url ? <img class="thumb" src={url} alt="" /> : <div class="thumb" />;
 }
 

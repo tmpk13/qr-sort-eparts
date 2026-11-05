@@ -38,7 +38,12 @@
   number or a name clears it. Browse also lists them all, codes and photos apart.
 - **Marker count**: write the current count on a bag with a colored marker. In Settings, click the
   writing in a picture to pick the color and tune the sliders until the second picture shows only
-  the writing; with "Read marker count" on, each saved bag's count is read from its photo.
+  the writing; with "Read marker count" on, each saved bag's count is read from its photo. A count
+  written sideways reads once its photo is turned upright: "Edit photo" (in a record, or on a bag being
+  added by hand) turns a photo a quarter at a time and crops it by dragging, and "Read count" there reads
+  the edited picture without keeping it. "Read counts" (in Browse, or for an edit-mode selection) reads
+  every bag's photo in turn and lists what it found; counts that differ and read confidently start
+  ticked, and "Save" keeps the ticked ones.
 - **Read text**: with no code in view for a while, the label's printed text is read; reads below the
   confidence set in Settings are not used.
 - **Find**: search by part number, name, type, bag or box. Pick a result (the page scrolls down to it

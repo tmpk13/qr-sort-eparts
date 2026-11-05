@@ -15,6 +15,8 @@ import { store, useData } from "../store.ts";
 import { Field, ItemForm, ItemTitle, LabelDialog, Modal, PlaceSelect, printLabels, QtyBadge, Thumb, toast, usePhotoUrl,
     val, waitingClass } from "../ui.tsx";
 import { ItemList } from "./find.tsx";
+import { CountRun } from "./counts.tsx";
+import { PhotoEditor } from "./photo.tsx";
 
 interface Actions {
     edit: (kind: Kind, id: string) => void;
@@ -43,6 +45,7 @@ export function BrowseView() {
     const [label, setLabel] = useState<LabelText | null>(null);
     const [itemId, setItemId] = useState<string | null>(arrival?.itemId ?? null);
     const [editMode, setEditMode] = useState(false);
+    const [counting, setCounting] = useState<{ items: Item[]; what: string } | null>(null);
     const actions: Actions = {
         edit: (kind, id) => setEdit({ kind, id }),
         label: (id, name) => setLabel(containerLabel(id, name)),
@@ -72,13 +75,17 @@ export function BrowseView() {
                     {editMode ? "Done editing" : "Edit mode"}
                 </button>
                 <button class="btn" onClick={() => exportCsv(data)}>Export CSV</button>
+                {s.marker && (
+                    <button class="btn" onClick={() => setCounting({ items: data.items, what: "every bag" })}>Read counts</button>
+                )}
                 <select style="width:auto" value={s.sortItems} aria-label="Sort items"
                     onChange={(e) => setS({ sortItems: val(e) as ItemOrder })}>
                     <option value="scanned">Sort: as scanned</option>
                     <option value="type">Sort: by type, then value</option>
                 </select>
             </div>
-            {editMode ? <EditMode data={data} order={s.sortItems} onOpen={actions.item} /> : (
+            {editMode ? <EditMode data={data} order={s.sortItems} onOpen={actions.item}
+                onCount={(items) => setCounting({ items, what: "the selection" })} /> : (
                 <div class="panel tree">
                     {data.shelves.map((shelf) => <ShelfNode key={shelf.id} shelf={shelf} a={actions} />)}
                     {!data.shelves.length && <p class="muted">No shelves yet. Make a shelf, put boxes on it, bags in the boxes.</p>}
@@ -120,6 +127,7 @@ export function BrowseView() {
             {edit && <EditDialog kind={edit.kind} id={edit.id} onClose={() => setEdit(null)} />}
             {label && <LabelDialog label={label} onClose={() => setLabel(null)} />}
             {itemId && <ItemDialog id={itemId} onClose={() => setItemId(null)} />}
+            {counting && <CountRun items={counting.items} what={counting.what} onClose={() => setCounting(null)} />}
         </div>
     );
 }
@@ -364,7 +372,8 @@ function RenameRow(p: { row: Row }) {
     );
 }
 
-function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => void }) {
+function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => void; onCount: (items: Item[]) => void }) {
+    const [s] = useSettings();
     const rows = editRows(p.data, p.order);
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const anchor = useRef<string | null>(null);
@@ -503,6 +512,11 @@ function EditMode(p: { data: Data; order: ItemOrder; onOpen: (id: string) => voi
                     {only && <RenameRow key={only.id} row={only} />}
                     <div class="row">
                         <button class="btn" onClick={() => exportCsv(p.data, chosen.map((r) => r.id))}>Export selected</button>
+                        {s.marker && (
+                            <button class="btn" onClick={() => p.onCount(itemsUnder(chosen.map((r) => r.id), p.data))}>
+                                Read counts
+                            </button>
+                        )}
                         <button class="btn" disabled={!!printing || chosen.every((r) => r.kind === "shelf")} onClick={print}>
                             {printing ? `Printing ${printing}...` : "Print labels"}
                         </button>
@@ -611,7 +625,8 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
     const [item, setItem] = useState<Item | null>(stored ?? null);
     const [reading, setReading] = useState(false);
     const [labelOpen, setLabelOpen] = useState(false);
-    const photo = usePhotoUrl(p.id, !!stored?.hasPhoto);
+    const [editing, setEditing] = useState<Blob | null>(null);
+    const photo = usePhotoUrl(p.id, !!stored?.hasPhoto, stored?.updated);
     if (!item) {
         return null;
     }
@@ -621,10 +636,10 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
         toast(`Saved ${itemTag(r.item)} ${itemName(r.item)}`, "ok");
         p.onClose();
     };
-    const readCount = async () => {
-        const blob = await store.db.getPhoto(item.id);
+    /** The count written in the marker's color on a photo, into the form for checking before it is saved. */
+    const readCountFrom = async (blob: Blob) => {
         const marker = settings.value.marker;
-        if (!blob || !marker) {
+        if (!marker) {
             return;
         }
         setReading(true);
@@ -640,6 +655,20 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
             toast(`Reading the marker failed: ${(err as Error).message}`, "err");
         } finally {
             setReading(false);
+        }
+    };
+    const readCount = async () => {
+        const blob = await store.db.getPhoto(item.id);
+        if (blob) {
+            await readCountFrom(blob);
+        }
+    };
+    /** The edited photo replaces the stored one; what is typed in the form stays unsaved. */
+    const savePhoto = async (blob: Blob) => {
+        const cur = store.item(p.id);
+        if (cur) {
+            await store.saveItem(cur, blob);
+            toast(`New photo for ${itemTag(cur)}`, "ok");
         }
     };
     const remove = async () => {
@@ -671,10 +700,17 @@ function ItemDialog(p: { id: string; onClose: () => void }) {
                         {reading ? "Reading..." : "Read count from photo"}
                     </button>
                 )}
+                {stored?.hasPhoto && (
+                    <button class="btn" onClick={async () => setEditing((await store.db.getPhoto(p.id)) ?? null)}>
+                        Edit photo
+                    </button>
+                )}
                 {stored && <button class="btn" onClick={() => setLabelOpen(true)}>Label</button>}
                 <button class="btn danger" onClick={remove}>Delete</button>
             </div>
             {labelOpen && stored && <LabelDialog label={itemLabel(stored)} onClose={() => setLabelOpen(false)} />}
+            {editing && <PhotoEditor photo={editing} onSave={savePhoto} onClose={() => setEditing(null)}
+                onRead={s.marker ? readCountFrom : undefined} />}
         </Modal>
     );
 }

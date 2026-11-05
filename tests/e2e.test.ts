@@ -7,6 +7,7 @@ import { PNG } from "pngjs";
 import { chromium, type Browser, type Page } from "playwright";
 import { prepareZXingModule, readBarcodes, writeBarcode } from "zxing-wasm/full";
 import worker, { type Env } from "../worker/src/index.ts";
+import { tuneFor } from "../src/marker.ts";
 import { labelStamp } from "../src/model.ts";
 import { DK_NEW, DK_OLD } from "./fixtures.ts";
 import { makeY4m } from "./y4m.ts";
@@ -832,6 +833,116 @@ describe.skipIf(!enabled)("app in a browser", () => {
         }
         expect(errors).toEqual([]);
     }, 120000);
+
+    test("a photo turned and cropped, a sideways count read once turned, and counts read for many bags", async () => {
+        const errors: string[] = [];
+        const { browser, page } = await launch(await clip("qrsort:box:1", "QRCode"), errors);
+        try {
+            await loadSample(page, site.url);
+            // The red marker of the marker test, as picking it there stores it.
+            await page.evaluate((marker) => {
+                const key = "qr-sort.settings";
+                localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), marker }));
+            }, tuneFor([200, 30, 30]));
+            await page.reload();
+            // Bags with a printed label and a count in red: 37 written up the side, 52 written across.
+            const picture = (written: string, sideways: boolean) => page.evaluate(([text, turned]) => {
+                const c = document.createElement("canvas");
+                c.width = 800;
+                c.height = 500;
+                const ctx = c.getContext("2d")!;
+                ctx.fillStyle = "#f8bccb";
+                ctx.fillRect(0, 0, c.width, c.height);
+                ctx.fillStyle = "#fff";
+                ctx.fillRect(40, 40, 440, 200);
+                ctx.fillStyle = "#111";
+                ctx.font = "28px sans-serif";
+                ctx.fillText("DIGI-KEY PART NO.: 296-8286-1-ND", 60, 100);
+                ctx.fillStyle = "#c81e1e";
+                ctx.font = "bold 150px sans-serif";
+                ctx.save();
+                ctx.translate(turned ? 680 : 520, turned ? 420 : 420);
+                ctx.rotate(turned ? -Math.PI / 2 : 0);
+                ctx.fillText(text as string, 0, 0);
+                ctx.restore();
+                return c.toDataURL("image/png").split(",")[1];
+            }, [written, sideways] as const);
+            const file = async (name: string, b64: string) => {
+                const path = join(work, name);
+                await Bun.write(path, Buffer.from(b64, "base64"));
+                return path;
+            };
+            const addByHand = async (name: string, photo: string, count: string) => {
+                await page.getByRole("button", { name: "Add by hand" }).click();
+                const draft = page.locator(".panel.draft");
+                await draft.getByLabel("Choose photo").setInputFiles(photo);
+                await draft.locator("img.photo").waitFor();
+                await draft.getByLabel("Name / description").fill(name);
+                await draft.getByLabel("Current count").fill(count);
+                await draft.getByRole("button", { name: "Save" }).click();
+                await draft.waitFor({ state: "detached" });
+            };
+            await page.getByRole("button", { name: "Inventory" }).click();
+            await addByHand("Sideways", await file("sideways-37.png", await picture("37", true)), "");
+            await addByHand("Upright", await file("upright-52.png", await picture("52", false)), "10");
+
+            // The sideways count: turned upright in the editor and read there, then the photo cropped and kept.
+            const recent = page.locator(".list").last();
+            await recent.locator("li").filter({ hasText: "I-4" }).getByRole("button", { name: "Open" }).click();
+            const dialog = page.locator(".modal").first();
+            await dialog.getByRole("button", { name: "Edit photo" }).click();
+            const editor = page.locator(".modal").last();
+            const canvas = editor.locator("canvas.photo-edit");
+            await canvas.waitFor();
+            await page.waitForFunction(() => (document.querySelector("canvas.photo-edit") as HTMLCanvasElement).width === 800);
+            await editor.getByRole("button", { name: "Rotate right" }).click();
+            await page.waitForFunction(() => (document.querySelector("canvas.photo-edit") as HTMLCanvasElement).width === 500);
+            await editor.getByRole("button", { name: "Read count", exact: true }).click();
+            await page.getByText(/^Read 37 at \d+% confidence: check it, then save$/).waitFor({ timeout: 45000 });
+            expect(await dialog.getByLabel("Current count").inputValue()).toBe("37");
+            const box = (await canvas.boundingBox())!;
+            await page.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.05);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width * 0.95, box.y + box.height * 0.95, { steps: 5 });
+            await page.mouse.up();
+            expect(await editor.getByRole("button", { name: "Clear crop" }).isEnabled()).toBe(true);
+            await shot(page, "photo-edit");
+            await editor.getByRole("button", { name: "Save photo" }).click();
+            await page.getByText("New photo for I-4").waitFor();
+            // The photo shown is the new one: turned (taller than wide) and cropped to 90% each way.
+            await page.waitForFunction(() => {
+                const img = document.querySelector(".modal img.photo") as HTMLImageElement | null;
+                return !!img && img.naturalWidth === 450 && img.naturalHeight === 720;
+            });
+            await dialog.getByRole("button", { name: "Save" }).click();
+            await page.getByText("Saved I-4 Sideways").waitFor();
+
+            // Every bag at once: the photos are read in turn; the count that differs is ticked and saved.
+            await page.getByRole("button", { name: "Read counts" }).click();
+            const run = page.locator(".modal");
+            await run.getByText("Read 2 of 2 photos.").waitFor({ timeout: 60000 });
+            expect(await run.textContent()).toContain("3 bags have no photo.");
+            expect(await run.getByLabel("Use the count read for I-4").isChecked()).toBe(false);
+            expect(await run.getByLabel("Use the count read for I-5").isChecked()).toBe(true);
+            expect(await run.locator("li").filter({ hasText: "I-5" }).locator(".badge").textContent()).toBe("10 -> 52");
+            await shot(page, "read-counts");
+            await run.getByRole("button", { name: "Save 1 counts" }).click();
+            await page.getByText("Saved 1 counts").waitFor();
+            await page.getByRole("button", { name: "Inventory" }).click();
+            await recent.locator("li").filter({ hasText: "I-5" }).getByText("x52").waitFor();
+
+            // The same for an edit-mode selection.
+            await page.getByRole("button", { name: "Browse", exact: true }).click();
+            await page.getByRole("button", { name: "Edit mode" }).click();
+            await page.locator(".edit-list li.bag").filter({ hasText: "Bag 1: 0805 resistors" }).click();
+            await page.locator(".selection-bar").getByRole("button", { name: "Read counts" }).click();
+            await page.locator(".modal h2").filter({ hasText: "Read counts: the selection" }).waitFor();
+            await page.locator(".modal").getByRole("button", { name: "Close" }).first().click();
+        } finally {
+            await browser.close();
+        }
+        expect(errors).toEqual([]);
+    }, 150000);
 
     test("importing a Drive folder and a CSV file; importing the folder again adds nothing", async () => {
         const errors: string[] = [];

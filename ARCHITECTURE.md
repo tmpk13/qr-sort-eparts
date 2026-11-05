@@ -20,6 +20,9 @@ classDiagram
     class value { valueFromPartNumber() valueNumber() }
     class marker { isolate() readMarkerCount() }
     class MarkerPanel { pick color, preview }
+    class PhotoEditor { turn, crop, read count }
+    class photo { turnRect() cropPixels() editedPhoto() }
+    class CountRun { read every photo, tick, save }
     class model { guide() search() qrPayload() }
     class Store { data, mutations }
     class Db { IndexedDB via idb }
@@ -52,6 +55,11 @@ classDiagram
     SettingsView --> MarkerPanel
     MarkerPanel --> marker
     BrowseView --> marker : read count
+    BrowseView --> PhotoEditor
+    InventoryView --> PhotoEditor : bag added by hand
+    PhotoEditor --> photo
+    BrowseView --> CountRun : every bag, or a selection
+    CountRun --> marker
     marker --> ocr : digits
     model --> value : sort by value
     InventoryView --> led

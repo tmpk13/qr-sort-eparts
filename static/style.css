@@ -553,6 +553,18 @@ input:focus, select:focus, textarea:focus {
     font-style: italic;
 }
 
+/* The photo editor: the whole picture in view, dragging on it crops rather than scrolls. */
+.photo-edit {
+    display: block;
+    max-width: 100%;
+    max-height: 60vh;
+    margin: 0 auto;
+    border-radius: var(--radius);
+    background: var(--base03);
+    touch-action: none;
+    cursor: crosshair;
+}
+
 /* Picking the marker color: the picture and the isolated color side by side, stacked when narrow. */
 .marker-views {
     display: grid;

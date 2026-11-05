@@ -13,6 +13,7 @@ import { AutoCapture, FORMATS_PARTS, linearKey, pickCode, type Camera, type Deco
 import { settings, useSettings, type Settings } from "../settings.ts";
 import { blankItem, store, useData, type SaveResult } from "../store.ts";
 import { valueFromDescription, valueFromPartNumber } from "../value.ts";
+import { PhotoEditor } from "./photo.tsx";
 import { BlobImage, CameraPanel, ItemForm, ItemTitle, LabelDialog, PlaceSelect, QtyBadge, queueLabel, Thumb, Toggle,
     toast, val, waitingClass, type Flash } from "../ui.tsx";
 
@@ -159,6 +160,7 @@ export function InventoryView() {
     const [batchPlace, setBatchPlace] = useState<string | null>(null);
     const [lastId, setLastId] = useState<string | null>(null);
     const [labelFor, setLabelFor] = useState<LabelText | null>(null);
+    const [editingPhoto, setEditingPhoto] = useState(false);
     const rig = useRef<{ camera: Camera; decoder: Decoder } | null>(null);
     const last = useRef<Detection[]>([]);
     const auto = useRef(new AutoCapture(2, 1500));
@@ -539,6 +541,21 @@ export function InventoryView() {
         void readCount(draft.id, false, shot);
     }
 
+    /** The count written in the marker's color on an edited photo, into the draft for checking. */
+    async function readDraftCount(blob: Blob): Promise<void> {
+        const marker = settings.value.marker;
+        if (!marker) {
+            return;
+        }
+        const read = await readMarkerCount(blob, marker);
+        if (read) {
+            setDraft((d) => d && { ...d, count: read.count });
+            toast(`Read ${read.count} at ${Math.round(read.confidence)}% confidence: check it, then save`);
+        } else {
+            toast("No number in the marker's color in this photo");
+        }
+    }
+
     async function saveDraft(): Promise<void> {
         if (!draft) {
             return;
@@ -738,8 +755,13 @@ export function InventoryView() {
                                 }
                             }} />
                         </label>
+                        {photo && <button class="btn" onClick={() => setEditingPhoto(true)}>Edit photo</button>}
                         {photo && <button class="btn" onClick={() => setPhoto(null)}>Remove photo</button>}
                     </div>
+                    {editingPhoto && photo && (
+                        <PhotoEditor photo={photo} onSave={async (edited) => setPhoto(edited)} onClose={() => setEditingPhoto(false)}
+                            onRead={s.marker ? readDraftCount : undefined} />
+                    )}
                     <div class="row">
                         <button class="btn primary" onClick={saveDraft}>Save</button>
                         <button class="btn" onClick={() => { setDraft(null); setPhoto(null); }}>Discard</button>
