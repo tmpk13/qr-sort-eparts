@@ -89,28 +89,57 @@ describe("store", () => {
         expect(s.data.items).toHaveLength(0);
     });
 
-    test("backups round trip without photos and keep the id counters", async () => {
+    test("backups round trip with photos and keep the id counters", async () => {
         const s = await fresh();
         const sh = await s.createShelf("A");
         const box = await s.createBox("Caps", sh.id);
         const bag = await s.createBag("", box.id);
         const item = { ...blankItem(bag.id), mpn: "CL21A106KAYNNNE", qty: 50 };
-        await s.saveItem(item, new Blob(["x"]));
+        const bytes = new Uint8Array(256).map((_, i) => i);
+        await s.saveItem(item, new Blob([bytes], { type: "image/jpeg" }));
+        const plain = { ...blankItem(bag.id), mpn: "RC0603FR-0710KL" };
+        await s.saveItem(plain);
         const backup = await s.exportBackup();
         expect(backup.app).toBe("qr-sort");
-        expect(backup.counters).toEqual({ shelf: 1, box: 1, bag: 1, item: 1 });
-        expect(backup.version).toBe(2);
+        expect(backup.counters).toEqual({ shelf: 1, box: 1, bag: 1, item: 2 });
+        expect(backup.version).toBe(3);
+        expect(Object.keys(backup.photos!)).toEqual([item.id]);
+        expect(backup.photos![item.id]).toStartWith("data:image/jpeg;base64,");
 
         const t = await fresh();
         await t.importBackup(JSON.parse(JSON.stringify(backup)));
         expect(t.data.boxes[0]).toMatchObject({ id: "box-1", name: "Caps", shelfId: "shelf-1", position: 1 });
-        expect(t.data.items[0]).toMatchObject({ mpn: "CL21A106KAYNNNE", qty: 50, hasPhoto: false });
+        expect(t.item(item.id)).toMatchObject({ mpn: "CL21A106KAYNNNE", qty: 50, hasPhoto: true });
+        expect(t.item(plain.id)?.hasPhoto).toBe(false);
+        const photo = await t.db.getPhoto(item.id);
+        expect(photo?.type).toBe("image/jpeg");
+        expect(new Uint8Array(await photo!.arrayBuffer())).toEqual(bytes);
+        expect(await t.db.getPhoto(plain.id)).toBeUndefined();
         expect((await t.createBox()).id).toBe("box-2");
         await expect(t.importBackup({ app: "other" } as never)).rejects.toThrow(/not a qr-sort backup/);
 
         await t.clearAll();
         expect(t.data.items).toHaveLength(0);
+        expect(await t.db.getPhoto(item.id)).toBeUndefined();
         expect((await t.createShelf()).id).toBe("shelf-1");
+    });
+
+    test("an older backup restores with no photos, and a damaged photo changes nothing", async () => {
+        const s = await fresh();
+        const bag = await s.createBag();
+        const item = { ...blankItem(bag.id), mpn: "LM358" };
+        await s.saveItem(item, new Blob(["jpeg"], { type: "image/jpeg" }));
+        const backup = await s.exportBackup();
+
+        const t = await fresh();
+        const { photos: _photos, ...v2 } = backup;
+        await t.importBackup({ ...v2, version: 2 });
+        expect(t.item(item.id)?.hasPhoto).toBe(false);
+        expect(await t.db.getPhoto(item.id)).toBeUndefined();
+
+        await expect(t.importBackup({ ...backup, photos: { [item.id]: "not a photo" } }))
+            .rejects.toThrow(/data URL/);
+        expect(t.item(item.id)?.mpn).toBe("LM358");
     });
 });
 

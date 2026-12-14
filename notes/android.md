@@ -32,4 +32,5 @@
   LED panel: `/api/led` always says not attached.
 - **Separate storage**: the app's IndexedDB is its own, not Chrome's on the same phone; a backup
   moves records between them. Exports go through `QrSortNative.saveFile()` (the system save dialog),
-  as a WebView cannot download a blob URL.
+  as a WebView cannot download a blob URL. The file crosses the JavaScript bridge as one base64
+  string, so a backup with many photos makes a string of tens of MB.

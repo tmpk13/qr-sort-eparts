@@ -1,6 +1,6 @@
 // The print client against the bridge and inside the Android app, with fetch and the app stubbed.
 import { afterEach, describe, expect, test } from "bun:test";
-import { base64, bridgeUrl, downloadBlob, printPng, printerInfo, type NativeApp } from "../src/printer.ts";
+import { bridgeUrl, downloadBlob, printPng, printerInfo, type NativeApp } from "../src/printer.ts";
 
 interface Call {
     url: string;
@@ -92,9 +92,4 @@ describe("in the Android app", () => {
         await new Promise((r) => setTimeout(r, 10));
         expect(app.saved).toEqual([["qr-sort.csv", "text/csv", Buffer.from("a,b\n1,2\n").toString("base64")]]);
     });
-});
-
-test("base64 of a blob larger than one chunk", async () => {
-    const bytes = new Uint8Array(100000).map((_, i) => (i * 7) & 255);
-    expect(await base64(new Blob([bytes]))).toBe(Buffer.from(bytes).toString("base64"));
 });

@@ -41,8 +41,12 @@
   chosen one. A by-hand record with no code, no photo, no part number and no name is refused, as
   nothing could identify it later. A picture chosen with "Scan a photo" in which nothing reads opens
   that form with it rather than saving it, since it may just be a bad shot.
-- **Backups and photos**: backups leave photos out, so a bag added with only a photo comes back
-  from a restore with nothing to identify it by. Identify those before relying on a backup.
+- **Backups and photos**: a version 3 backup carries every photo as a data URL keyed by item id
+  (`photos`), so one JSON file holds everything; base64 makes it about a third larger than the
+  images. A zip would be smaller but needs a zip library. Photos are decoded before the old records
+  are cleared, so a damaged one fails the restore and changes nothing. Version 1 and 2 backups have
+  no photos and restore with every `hasPhoto` cleared; a bag added with only a photo then comes back
+  with nothing to identify it by.
 
 ```mermaid
 stateDiagram-v2

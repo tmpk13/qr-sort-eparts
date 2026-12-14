@@ -1,5 +1,6 @@
 // Client for the print bridge (bridge.py), which hands label images to the thermal printer. In the
 // Android app the app itself is the bridge: it answers /api/* on the page's own origin.
+import { base64 } from "./dataurl.ts";
 
 export interface PrinterInfo {
     ok: boolean;
@@ -59,15 +60,6 @@ export async function printPng(base: string, png: Blob, density: number): Promis
     if (!r.ok || !j.ok) {
         throw new Error(j.error ?? `print failed (${r.status})`);
     }
-}
-
-export async function base64(blob: Blob): Promise<string> {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let s = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-        s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    return btoa(s);
 }
 
 /** Saves a file: a download in a browser, the system's save dialog in the app (a WebView cannot

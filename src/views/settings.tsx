@@ -84,7 +84,7 @@ export function SettingsView() {
     };
 
     const importJson = async (file: File) => {
-        if (!confirm("Replace everything in this browser with the backup? Photos are not in backups.")) {
+        if (!confirm("Replace everything in this browser with the backup?")) {
             return;
         }
         try {

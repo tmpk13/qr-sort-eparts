@@ -63,7 +63,8 @@
   row naming a box with its Bag cell empty goes straight into the box; without a Bag column, it goes in
   the file's bag in that box. Importing again adds only new rows.
 - **Settings**: the toggles, text confidence, the flag buttons, the marker color, the status LED, the
-  bridge URL and label size, the camera, imports, backups, CSV.
+  bridge URL and label size, the camera, imports, backups (every record and photo in one JSON file),
+  CSV.
 
 ## Phone app (Android)
 

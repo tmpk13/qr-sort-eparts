@@ -66,3 +66,4 @@
   the CSV.
 - Photos rotated and cropped in an editor; a count written sideways read once its photo is turned.
 - Read counts for every bag or an edit-mode selection, the results ticked for saving.
+- Backups carry photos (version 3); older backups still restore.

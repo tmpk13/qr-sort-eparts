@@ -1,5 +1,6 @@
 // IndexedDB persistence: one object store per record kind, photos keyed by item id, id counters.
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { fromDataUrl, toDataUrl } from "./dataurl.ts";
 import { makeId, normalizeItem, type Bag, type Batch, type Box, type Data, type Item, type Kind, type Shelf }
     from "./model.ts";
 
@@ -15,7 +16,7 @@ interface Schema extends DBSchema {
 
 export interface Backup {
     app: "qr-sort";
-    version: 1 | 2; // 2 added batches, item numbers, counts and merged codes
+    version: 1 | 2 | 3; // 2 added batches, item numbers, counts and merged codes; 3 added photos
     exported: number;
     shelves: Shelf[];
     boxes: Box[];
@@ -23,6 +24,8 @@ export interface Backup {
     items: Item[];
     batches?: Batch[];
     counters: Record<string, number>;
+    /** Item id to the photo as a data URL; absent before version 3. */
+    photos?: Record<string, string>;
 }
 
 /** Numbers items that have none, after the highest number in use; returns the new counter value. */
@@ -180,29 +183,44 @@ export class Db {
     async export(): Promise<Backup> {
         const data = await this.all();
         const counters: Record<string, number> = {};
-        const tx = this.db.transaction("counters");
-        for (const key of await tx.store.getAllKeys()) {
-            counters[key] = (await tx.store.get(key)) ?? 0;
+        const tx = this.db.transaction(["counters", "photos"]);
+        for (const key of await tx.objectStore("counters").getAllKeys()) {
+            counters[key] = (await tx.objectStore("counters").get(key)) ?? 0;
         }
-        return { app: "qr-sort", version: 2, exported: Date.now(), ...data, counters };
+        const ids = await tx.objectStore("photos").getAllKeys();
+        const blobs = await tx.objectStore("photos").getAll();
+        // Encoding is async, so it runs after the transaction has read everything it needs.
+        const photos: Record<string, string> = {};
+        for (let i = 0; i < ids.length; i++) {
+            photos[ids[i]] = await toDataUrl(blobs[i]);
+        }
+        return { app: "qr-sort", version: 3, exported: Date.now(), ...data, counters, photos };
     }
 
-    /** Replaces every record with the backup's; photos are not part of a backup and are dropped. */
+    /** Replaces every record with the backup's. Photos come back from version 3 backups; an item
+     *  whose photo is missing from the backup (or older backups, which have none) loses its flag. */
     async import(b: Backup): Promise<void> {
-        if (b.app !== "qr-sort" || (b.version !== 1 && b.version !== 2)) {
+        if (b.app !== "qr-sort" || (b.version !== 1 && b.version !== 2 && b.version !== 3)) {
             throw new Error("not a qr-sort backup");
         }
+        // Decoded before anything is cleared, so a damaged photo leaves the current records alone.
+        const photos = new Map<string, Blob>();
+        for (const [id, url] of Object.entries(b.photos ?? {})) {
+            photos.set(id, fromDataUrl(url));
+        }
         await this.clear();
-        const items = (b.items ?? []).map((x) => normalizeItem({ ...x, hasPhoto: false }));
+        const items = (b.items ?? []).map((x) => normalizeItem({ ...x, hasPhoto: photos.has(x.id) }));
         const counters = { ...(b.counters ?? {}) };
         counters.item = numberItems(items, counters.item ?? 0);
-        const tx = this.db.transaction(["shelves", "boxes", "bags", "items", "batches", "counters"], "readwrite");
+        const tx = this.db.transaction(["shelves", "boxes", "bags", "items", "batches", "photos", "counters"],
+            "readwrite");
         const ops: Promise<unknown>[] = [
             ...(b.shelves ?? []).map((s) => tx.objectStore("shelves").put(s)),
             ...(b.boxes ?? []).map((x) => tx.objectStore("boxes").put(x)),
             ...(b.bags ?? []).map((x) => tx.objectStore("bags").put(x)),
             ...items.map((x) => tx.objectStore("items").put(x)),
             ...(b.batches ?? []).map((x) => tx.objectStore("batches").put(x)),
+            ...items.filter((x) => x.hasPhoto).map((x) => tx.objectStore("photos").put(photos.get(x.id)!, x.id)),
             ...Object.entries(counters).map(([k, v]) => tx.objectStore("counters").put(v, k)),
         ];
         await Promise.all([...ops, tx.done]);
